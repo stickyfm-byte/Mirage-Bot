@@ -89,3 +89,25 @@ The bridge polls the DatHost console every five seconds and posts new output in 
 **DatHost API:** the bridge uses DatHost's documented console backlog and send-line endpoints. DatHost API credentials are stored only as hosting environment variables, not in the repository. If the DatHost account or server does not expose the API console endpoints for the Minecraft server, the bridge will report the API error in the bot host logs and Discord.
 
 Start the bot using `npm start` so the preload bridge is loaded. Restart the bot after setting the environment variables.
+
+
+## Website events (`/event-notice`)
+
+Administrators can post to the Events page on the Mirage website straight from Discord. The bot edits `content.json` in the website's GitHub repository, so the same events also appear in **Mirage Access** under *Events*.
+
+- `/event-notice` — add an event. Choose the **section** (Current, Future or Previous), then fill in the title and description. Date, location, link and link label are optional. Type `\n` in the description for a new line.
+- `/event-move` — move an existing event to another section (pick it from the list as you type).
+- `/event-remove` — remove an event.
+
+Add these environment variables to your hosting panel:
+
+- `GITHUB_TOKEN` — a fine-grained personal access token limited to the website repository with **Contents: Read and write**. Treat it like a password and never commit it.
+
+Optional:
+
+- `GITHUB_REPO` — defaults to `stickyfm-byte/mirage`.
+- `GITHUB_BRANCH` — defaults to `main`.
+- `EVENTS_ROLE_ID` — a role that may use these commands in addition to people with **Manage Server**. Also allow the commands for that role under *Server Settings → Integrations*.
+- `SITE_URL` — defaults to `https://miragesmp.org`.
+
+Changes appear on the website about a minute after the command, once the site finishes redeploying. If you have **Mirage Access** open while the bot posts an event, reload it before publishing so you don't overwrite the new event.
