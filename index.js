@@ -812,6 +812,11 @@ async function postTrustedCheck(guild) {
     throw new Error('Move the bot role above Trusted in the role hierarchy.');
   }
 
+  // The GuildMember cache is not guaranteed to contain every server member.
+  // Snapshot the complete membership before creating a check; otherwise only
+  // cached members are evaluated and valid reactions from everyone else are ignored.
+  await guild.members.fetch();
+
   const memberIds = guild.members.cache
     .filter(member => !member.user.bot && member.roles.cache.has(TRUSTED_ROLE_ID))
     .map(member => member.id);
