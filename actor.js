@@ -163,6 +163,11 @@ const actorCommands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addUserOption(option => option.setName("member").setDescription("Member who needs the agreement").setRequired(true)),
   new SlashCommandBuilder()
+    .setName("actor-handbook-resend")
+    .setDescription("Resend the Actor Handbook and agreement to a member.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addUserOption(option => option.setName("member").setDescription("Actor to contact").setRequired(true)),
+  new SlashCommandBuilder()
     .setName("actor-agreement-enable")
     .setDescription("Allow a member who declined to accept the Actor agreement again.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -259,7 +264,7 @@ function registerActor(clientInstance) {
       const member = await interaction.guild.members.fetch(target.id).catch(() => null);
       if (!member) return interaction.reply({ content: "That user is not currently a member of Mirage.", flags: MessageFlags.Ephemeral });
 
-      if (interaction.commandName === "actor-agreement-resend") {
+      if (["actor-agreement-resend", "actor-handbook-resend"].includes(interaction.commandName)) {
         const record = records[target.id];
         if (!record || record.status !== "pending" || record.version !== CONFIG.version) {
           return interaction.reply({ content: "That member does not have a pending agreement. If they declined, use /actor-agreement-enable first.", flags: MessageFlags.Ephemeral });
