@@ -66,7 +66,7 @@ function log(guild, id, payload) {
   return guild.channels.fetch(id).then(ch => ch?.send(payload)).catch(e => console.error("[workflow] Log delivery failed:", e));
 }
 async function decide(interaction, action, id) {
-  if (!interaction.inGuild() || !staff(interaction.member, CFG.appStaff, interaction))
+  if (!interaction.inGuild() || interaction.guildId !== CFG.guild || !staff(interaction.member, CFG.appStaff, interaction))
     return interaction.reply({ content: "You are not authorised to review applications.", flags: MessageFlags.Ephemeral });
   const app = apps[id];
   if (!app) return interaction.reply({ content: "Application record not found. This may be an older submission.", flags: MessageFlags.Ephemeral });
@@ -118,7 +118,7 @@ async function decide(interaction, action, id) {
     "The applicant has been notified where DMs are available.");
 }
 async function openTicket(interaction) {
-  if (!interaction.inGuild()) return interaction.reply({ content: "Open tickets from the Mirage server.", flags: MessageFlags.Ephemeral });
+  if (!interaction.inGuild() || interaction.guildId !== CFG.guild) return interaction.reply({ content: "Open tickets from the Mirage server.", flags: MessageFlags.Ephemeral });
   const current = Object.values(tickets).find(t => t.owner === interaction.user.id && t.guild === interaction.guildId && t.status !== "closed");
   if (current) {
     const ch = await interaction.guild.channels.fetch(current.channel).catch(() => null);
@@ -214,7 +214,7 @@ function registerWorkflow(client) {
     if (!CFG.appChannel) console.warn("[workflow] Set APPLICATION_REVIEW_CHANNEL_ID to enable application review.");
   });
   client.on(Events.MessageCreate, async message => {
-    if (!CFG.appChannel || message.channelId !== CFG.appChannel || !message.webhookId || !message.embeds.length) return;
+    if (!CFG.appChannel || message.guildId !== CFG.guild || message.channelId !== CFG.appChannel || !message.webhookId || !message.embeds.length) return;
     const embed = message.embeds[0];
     if (!String(embed.title || "").startsWith("📨 New Application — ") || apps[message.id]) return;
     const fields = Object.fromEntries((embed.fields || []).map(f => [f.name, f.value]));
@@ -265,7 +265,7 @@ function registerWorkflow(client) {
         if (parts[0] === "mirage_ticket") return await ticketAction(interaction, parts[1]);
       }
       if (interaction.isChatInputCommand() && interaction.commandName === "ticket-panel") {
-        if (!interaction.inGuild() || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
+        if (!interaction.inGuild() || interaction.guildId !== CFG.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
           return interaction.reply({ content: "You need Manage Server permission to post the ticket panel.", flags: MessageFlags.Ephemeral });
         await interaction.channel.send({
           embeds: [new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | SUPPORT")
