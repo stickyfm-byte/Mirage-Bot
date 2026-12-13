@@ -163,78 +163,67 @@ async function setup(interaction) {
 
     const guidelines = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === 'builder-guidelines');
     if (guidelines) {
-      const recent = await guidelines.messages.fetch({ limit: 5 });
-      if (recent.size === 0) {
-        await guidelines.send({ embeds: [
-          {
-            color: 0x8F2638,
-            title: 'MIRAGE BUILDERS',
-            description: '**OFFICIAL GUIDELINES · PART I**\\n\\n' +
-              '**01 — BUILDING STANDARDS**\\n' +
-              '• All builds must meet the quality and architectural standards expected of Mirage Productions.\\n' +
-              '• Demonstrate attention to detail, creativity, consistency and an understanding of each project’s intended atmosphere.\\n' +
-              '• Follow the assigned palette, architectural direction and environmental requirements.\\n' +
-              '• Do not make significant design changes without management approval.\\n' +
-              '• Rushed, unfinished or deliberately low-quality submissions may be rejected.\\n\\n' +
-              '**02 — PROJECT RESPONSIBILITIES**\\n' +
-              '• Only work on projects assigned or explicitly approved by management.\\n' +
-              '• Follow the requirements, deadlines and instructions provided with each assignment.\\n' +
-              '• Keep management informed of progress, delays and technical difficulties.\\n' +
-              '• Do not abandon an assignment without informing management.\\n' +
-              '• Never interfere with another builder’s work without permission.\\n\\n' +
-              '**03 — COMMUNICATION**\\n' +
-              '• Remain respectful and professional with all department members.\\n' +
-              '• Use designated channels for discussions, submissions and coordination.\\n' +
-              '• Follow instructions from authorised department management.\\n' +
-              '• Constructive criticism is encouraged; personal attacks and hostility are not.',
-            footer: { text: 'MIRAGE PRODUCTIONS · BUILDING DEPARTMENT' },
-          },
-          {
-            color: 0x8F2638,
-            title: 'MIRAGE BUILDERS',
-            description: '**OFFICIAL GUIDELINES · PART II**\\n\\n' +
-              '**04 — CONFIDENTIALITY**\\n' +
-              '• Unreleased builds, screenshots, recordings and production information must remain confidential.\\n' +
-              '• Do not share schematics, world files or internal documents outside the department without approval.\\n' +
-              '• Do not leak upcoming episodes, locations, events or production details.\\n' +
-              '• Report accidental disclosures or unauthorised access to management.\\n\\n' +
-              '**05 — SERVER AND WORLD INTEGRITY**\\n' +
-              '• Do not damage, modify or interfere with existing builds.\\n' +
-              '• Do not use exploits, glitches or unauthorised tools.\\n' +
-              '• Do not take, duplicate or redistribute Mirage resources without permission.\\n' +
-              '• Respect permissions and the boundaries of your assigned work.\\n\\n' +
-              '**06 — SUBMISSIONS AND REVIEWS**\\n' +
-              '• Submit completed work in the designated channel with requested screenshots and details.\\n' +
-              '• Be prepared to make reasonable revisions when requested.\\n' +
-              '• Management may reject work that does not meet project requirements.\\n' +
-              '• A build is not final until it has been approved.\\n\\n' +
-              '**07 — RANKS AND AUTHORITY**\\n' +
-              '• Department ranks represent responsibility and trust, not immunity from regulations.\\n' +
-              '• Senior builders are expected to set an example.\\n' +
-              '• Promotions depend on ability, reliability, consistency and conduct.\\n' +
-              '• No rank exempts anyone from these guidelines.',
-            footer: { text: 'MIRAGE PRODUCTIONS · BUILDING DEPARTMENT' },
-          },
-          {
-            color: 0x8F2638,
-            title: 'MIRAGE BUILDERS',
-            description: '**OFFICIAL GUIDELINES · PART III**\\n\\n' +
-              '**08 — PROFESSIONAL CONDUCT**\\n' +
-              'The following are unacceptable:\\n' +
-              '• Deliberate disruption of department operations.\\n' +
-              '• Harassment, discrimination or targeted hostility.\\n' +
-              '• Leaking confidential information.\\n' +
-              '• Misuse of permissions or department resources.\\n' +
-              '• Sabotaging another member’s work.\\n' +
-              '• Repeatedly ignoring reasonable management instructions.\\n' +
-              '• Claiming another person’s work as your own.\\n\\n' +
-              '**09 — ACCOUNTABILITY**\\n' +
-              'Violations may result in a formal warning, removal from an assignment, suspension of building permissions, demotion or removal from the department. Serious incidents may be documented in internal department records. Disciplinary decisions take the severity and circumstances into account.\\n\\n' +
-              '**FINAL STATEMENT**\\n' +
-              'Membership in Mirage Builders is a responsibility. We expect reliability, discipline, creativity and respect for the work of others. The standard of Mirage Productions is reflected in everything we create. Every member is expected to uphold it.',
-            footer: { text: 'MIRAGE PRODUCTIONS · BUILDING DEPARTMENT' },
-          },
-        ] });
+      const handbook = {
+        color: 0x8F2638,
+        title: 'MIRAGE PRODUCTIONS | BUILDERS DEPARTMENT',
+        description:
+          '**DEPARTMENT HANDBOOK**\n' +
+          'These standards apply to every member of Mirage Builders, regardless of rank or experience.\n\n' +
+          '**01  BUILDING STANDARDS**\n' +
+          '• Deliver work that meets the quality, detail and atmosphere required by the project.\n' +
+          '• Follow the approved palette, scale, references and architectural direction.\n' +
+          '• Do not make major design changes without management approval.\n' +
+          '• Incomplete or below-standard work may be returned for revision.\n\n' +
+          '**02  PROJECT RESPONSIBILITIES**\n' +
+          '• Work only on projects assigned or approved by management.\n' +
+          '• Follow the agreed requirements, deadlines and instructions.\n' +
+          '• Keep the responsible manager informed about progress, delays or blockers.\n' +
+          '• Do not abandon an assignment or alter another builder’s work without notice and approval.\n\n' +
+          '**03  COMMUNICATION**\n' +
+          '• Be respectful, clear and professional in all department channels.\n' +
+          '• Keep discussions, progress reports and submissions in their designated channels.\n' +
+          '• Accept constructive feedback and follow reasonable instructions from authorised management.\n\n' +
+          '**04  CONFIDENTIALITY**\n' +
+          '• Unreleased builds, screenshots, recordings, schematics and production details are confidential.\n' +
+          '• Do not distribute internal files or disclose upcoming episodes, locations or events without approval.\n' +
+          '• Report accidental disclosures or unauthorised access to management.\n\n' +
+          '**05  WORLD AND RESOURCE INTEGRITY**\n' +
+          '• Never damage, modify or interfere with builds outside your assignment.\n' +
+          '• Exploits, glitches, unauthorised tools and misuse of permissions are prohibited.\n' +
+          '• Do not take, duplicate or redistribute Mirage resources without permission.\n\n' +
+          '**06  SUBMISSIONS AND REVIEW**\n' +
+          '• Submit completed work in #build-submissions with the requested screenshots and details.\n' +
+          '• Make reasonable revisions when requested by management.\n' +
+          '• Work is not considered complete until it has been reviewed and approved.\n\n' +
+          '**07  RANKS AND RESPONSIBILITY**\n' +
+          '• Rank reflects responsibility and trust; it does not grant exemption from these standards.\n' +
+          '• Senior members are expected to lead by example. Promotions are based on skill, reliability, consistency and conduct.\n\n' +
+          '**08  PROFESSIONAL CONDUCT**\n' +
+          'Harassment, discrimination, sabotage, leaking information, claiming another person’s work, disrupting operations or repeatedly disregarding management instructions are unacceptable.\n\n' +
+          '**09  ACCOUNTABILITY**\n' +
+          'Violations may result in a warning, reassignment, suspension of permissions, demotion or removal from the department. Serious incidents may be recorded in internal department logs. Decisions will reflect the severity and circumstances of the incident.\n\n' +
+          '**FINAL EXPECTATION**\n' +
+          'Membership in Mirage Builders is a responsibility. Every member is expected to demonstrate discipline, reliability, creativity and respect for the work of others. The standard of Mirage Productions must be upheld in every project.',
+        footer: { text: 'MIRAGE PRODUCTIONS  •  BUILDING DEPARTMENT' },
+      };
+
+      const recent = await guidelines.messages.fetch({ limit: 50 });
+      const previousGuidelines = recent.filter(message =>
+        message.author.id === interaction.client.user.id &&
+        message.embeds.some(embed =>
+          embed.title === 'MIRAGE BUILDERS' &&
+          embed.footer?.text === 'MIRAGE PRODUCTIONS · BUILDING DEPARTMENT'
+        )
+      );
+
+      if (previousGuidelines.size > 0) {
+        const [primary, ...duplicates] = [...previousGuidelines.values()];
+        await primary.edit({ content: '', embeds: [handbook] });
+        for (const duplicate of duplicates) {
+          await duplicate.delete().catch(() => {});
+        }
+      } else {
+        await guidelines.send({ embeds: [handbook] });
       }
     }
 
