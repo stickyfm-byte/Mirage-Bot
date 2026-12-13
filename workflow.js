@@ -132,7 +132,7 @@ async function openApplicationTicket(interaction, id, userId) {
   if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
   const member = await interaction.guild.members.fetch(userId).catch(() => null);
   if (!member) return interaction.reply({ content: "The applicant must be a member of the Mirage Discord server before a private ticket can be opened.", flags: MessageFlags.Ephemeral });
-  const existing = Object.values(tickets).find(t => t.applicationId === id && t.status !== "closed");
+  const existing = Object.values(tickets).find(t => t.applicationId === id && t.status === "open");
   if (existing) {
     const channel = await interaction.guild.channels.fetch(existing.channel).catch(() => null);
     if (channel) return interaction.reply({ content: "A follow-up ticket already exists: " + channel.toString(), flags: MessageFlags.Ephemeral });
@@ -183,7 +183,7 @@ async function openApplicationTicket(interaction, id, userId) {
 
 async function openTicket(interaction) {
   if (!interaction.inGuild() || interaction.guildId !== CFG.guild) return interaction.reply({ content: "Open tickets from the Mirage server.", flags: MessageFlags.Ephemeral });
-  const current = Object.values(tickets).find(t => t.owner === interaction.user.id && t.guild === interaction.guildId && t.status !== "closed");
+  const current = Object.values(tickets).find(t => t.owner === interaction.user.id && t.guild === interaction.guildId && t.status === "open");
   if (current) {
     const ch = await interaction.guild.channels.fetch(current.channel).catch(() => null);
     if (ch) return interaction.reply({ content: "You already have an open ticket: " + ch.toString(), flags: MessageFlags.Ephemeral });
