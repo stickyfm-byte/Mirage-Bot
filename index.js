@@ -146,10 +146,15 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildMessageReactions,
     GatewayIntentBits.DirectMessages,
     GatewayIntentBits.MessageContent,
   ],
-  partials: [require('discord.js').Partials.Channel],
+  partials: [
+    require('discord.js').Partials.Channel,
+    require('discord.js').Partials.Message,
+    require('discord.js').Partials.Reaction,
+  ],
   makeCache: Options.cacheWithLimits({
     ...Options.DefaultMakeCacheSettings,
     MessageManager: 0,
