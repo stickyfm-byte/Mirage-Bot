@@ -3,6 +3,7 @@ require('dotenv').config();
 
 const { actorCommands, registerActor } = require('./actor');
 const { eventCommands, registerEvents } = require('./events');
+const { workflowCommands, registerWorkflow } = require('./workflow');
 
 // ========================================
 // STARTUP DIAGNOSTICS
@@ -171,6 +172,7 @@ const client = new Client({
 
 registerActor(client);
 registerEvents(client);
+registerWorkflow(client);
 
 let db = {
   codes: {},
@@ -206,6 +208,7 @@ client.on('shardError', error => console.error('[discord] Gateway shard error:',
 const commands = [
   ...actorCommands,
   ...eventCommands,
+  ...workflowCommands,
   new SlashCommandBuilder()
     .setName('verify-panel')
     .setDescription('Post the Mirage verification panel.')
