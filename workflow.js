@@ -59,7 +59,8 @@ function appButtons(id) {
 function ticketButtons() {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("mirage_ticket:claim").setLabel("Claim").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("mirage_ticket:close").setLabel("Close ticket").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("mirage_ticket:close").setLabel("Close ticket").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId("mirage_ticket:delete").setLabel("Delete ticket").setStyle(ButtonStyle.Danger)
   )];
 }
 function log(guild, id, payload) {
@@ -243,7 +244,10 @@ async function ticketAction(interaction, action) {
     await interaction.channel.permissionOverwrites.edit(ticket.owner, { SendMessages: false }).catch(() => {});
     await interaction.channel.send({ embeds: [new EmbedBuilder().setColor(0xe74c3c).setTitle("MIRAGE | TICKET CLOSED")
       .setDescription("This ticket was closed by " + interaction.user.toString() + ". A staff member can reopen it if further assistance is required.")],
-      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("mirage_ticket:reopen").setLabel("Reopen ticket").setStyle(ButtonStyle.Success))],
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("mirage_ticket:reopen").setLabel("Reopen ticket").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("mirage_ticket:delete").setLabel("Delete ticket").setStyle(ButtonStyle.Danger)
+      )],
       allowedMentions: { users: [interaction.user.id] } });
     const history = await interaction.channel.messages.fetch({ limit: 100 }).catch(() => null);
     if (history && CFG.ticketLog) {
@@ -254,6 +258,34 @@ async function ticketAction(interaction, action) {
         files: [{ attachment: Buffer.from(transcript, "utf8"), name: "mirage-ticket-" + interaction.channelId + ".txt" }] });
     }
     await interaction.editReply("Ticket closed. A transcript has been sent to the configured log channel.");
+    return;
+  }
+  if (action === "delete") {
+    if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can delete tickets.", flags: MessageFlags.Ephemeral });
+    if (ticket.status !== "closed") return interaction.reply({ content: "Close the ticket before deleting it. This ensures the conversation is archived first.", flags: MessageFlags.Ephemeral });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const history = await interaction.channel.messages.fetch({ limit: 100 }).catch(() => null);
+    if (history && CFG.ticketLog) {
+      const transcript = history.sort((a,b) => a.createdTimestamp-b.createdTimestamp).map(m =>
+        "[" + new Date(m.createdTimestamp).toISOString() + "] " + m.author.tag + ": " + (m.content || "[attachment or embed]")
+      ).join("\n\n").slice(0, 90000);
+      await log(interaction.guild, CFG.ticketLog, {
+        content: "Final transcript before deletion of ticket <#" + interaction.channelId + "> (owner ID: " + ticket.owner + ").",
+        files: [{ attachment: Buffer.from(transcript, "utf8"), name: "mirage-ticket-final-" + interaction.channelId + ".txt" }]
+      });
+    }
+    await log(interaction.guild, CFG.ticketLog, {
+      content: "Ticket #" + interaction.channel.name + " was permanently deleted by " + interaction.user.tag + " (owner ID: " + ticket.owner + ").",
+      allowedMentions: { parse: [] }
+    });
+    ticket.status = "deleted";
+    ticket.deletedAt = new Date().toISOString();
+    ticket.deletedBy = interaction.user.id;
+    await save(ticketFile, tickets, "ticket");
+    await interaction.editReply("The ticket has been archived and will now be deleted.");
+    await interaction.channel.delete("Mirage support ticket deleted by " + interaction.user.tag).catch(e => {
+      console.error("[tickets] Channel deletion failed:", e);
+    });
     return;
   }
   if (action === "reopen") {
