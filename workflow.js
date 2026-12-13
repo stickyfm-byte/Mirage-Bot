@@ -70,6 +70,8 @@ async function decide(interaction, action, id) {
     return interaction.reply({ content: "You are not authorised to review applications.", flags: MessageFlags.Ephemeral });
   const app = apps[id];
   if (!app) return interaction.reply({ content: "Application record not found. This may be an older submission.", flags: MessageFlags.Ephemeral });
+  if (app.channelId !== interaction.channelId || app.reviewMessageId !== interaction.message?.id)
+    return interaction.reply({ content: "This is not the registered review card for that application.", flags: MessageFlags.Ephemeral });
   if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   let role = null;
@@ -155,9 +157,11 @@ async function openTicket(interaction) {
   }
 }
 async function ticketAction(interaction, action) {
+  if (!interaction.inGuild() || interaction.guildId !== CFG.guild)
+    return interaction.reply({ content: "This action is only available in the Mirage server.", flags: MessageFlags.Ephemeral });
   if (action === "open") return openTicket(interaction);
   const ticket = tickets[interaction.channelId];
-  if (!ticket) return interaction.reply({ content: "This is not a registered Mirage ticket.", flags: MessageFlags.Ephemeral });
+  if (!ticket || ticket.guild !== interaction.guildId) return interaction.reply({ content: "This is not a registered Mirage ticket.", flags: MessageFlags.Ephemeral });
   const isStaff = staff(interaction.member, CFG.ticketStaff, interaction);
   if (action === "claim") {
     if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can claim tickets.", flags: MessageFlags.Ephemeral });
