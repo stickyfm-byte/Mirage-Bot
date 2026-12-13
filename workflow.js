@@ -245,29 +245,31 @@ function registerWorkflow(client) {
   });
   client.on(Events.InteractionCreate, async interaction => {
     try {
-      if (interaction.isModalSubmit() && interaction.customId.startsWith("mirage_app_accept_modal:")) {
-        const id = interaction.customId.slice("mirage_app_accept_modal:".length);
+      if (interaction.isModalSubmit() && interaction.customId.startsWith("mirage_app_decision_modal:")) {
+        const parts = interaction.customId.slice("mirage_app_decision_modal:".length).split(":");
+        const action = parts.shift();
+        const id = parts.join(":");
+        if (!["accept", "decline"].includes(action))
+          return interaction.reply({ content: "Invalid application decision.", flags: MessageFlags.Ephemeral });
         const userId = interaction.fields.getTextInputValue("discord-user-id").trim();
         if (!/^\d{17,20}$/.test(userId))
           return interaction.reply({ content: "Enter a valid Discord User ID (17–20 digits).", flags: MessageFlags.Ephemeral });
         if (!apps[id]) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
         apps[id].discordId = userId;
         await save(appFile, apps, "app");
-        return await decide(interaction, "accept", id);
+        return await decide(interaction, action, id);
       }
       if (interaction.isButton()) {
         const parts = interaction.customId.split(":");
-        if (parts[0] === "mirage_app" && parts[1] === "accept") {
-          const modal = new ModalBuilder().setCustomId("mirage_app_accept_modal:" + parts.slice(2).join(":"))
-            .setTitle("Accept Mirage application");
+        if (parts[0] === "mirage_app" && ["accept", "decline"].includes(parts[1])) {
+          const modal = new ModalBuilder().setCustomId("mirage_app_decision_modal:" + parts[1] + ":" + parts.slice(2).join(":"))
+            .setTitle(parts[1] === "accept" ? "Accept Mirage application" : "Decline Mirage application");
           const input = new TextInputBuilder().setCustomId("discord-user-id").setLabel("Applicant Discord User ID")
             .setPlaceholder("Right-click the member in Discord and select Copy User ID")
             .setStyle(TextInputStyle.Short).setMinLength(17).setMaxLength(20).setRequired(true);
           modal.addComponents(new ActionRowBuilder().addComponents(input));
           return await interaction.showModal(modal);
         }
-        if (parts[0] === "mirage_app" && parts[1] === "decline")
-          return await decide(interaction, "decline", parts.slice(2).join(":"));
         if (parts[0] === "mirage_ticket") return await ticketAction(interaction, parts[1]);
       }
       if (interaction.isChatInputCommand() && interaction.commandName === "ticket-panel") {
