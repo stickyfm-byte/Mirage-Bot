@@ -1,4 +1,4 @@
-const { Events, SlashCommandBuilder, PermissionFlagsBits, MessageFlags, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType } = require("discord.js");
+const { Events, SlashCommandBuilder, PermissionFlagsBits, MessageFlags, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
@@ -93,7 +93,7 @@ async function decide(interaction, action, id) {
       ? "Your **" + app.role + "** application has been accepted. The **" + role.name + "** role has been assigned."
       : "Thank you for applying to Mirage. After reviewing your submission, we will not be proceeding with your application at this time.";
     const dm = new EmbedBuilder().setColor(action === "accept" ? 0x2ecc71 : 0xe74c3c)
-      .setTitle("MIRAGE | APPLICATION UPDATE").setDescription("Hello **" + (app.applicantName || "Applicant") + "**,\\n\\n" + description)
+      .setTitle("MIRAGE | APPLICATION UPDATE").setDescription("Hello **" + (app.applicantName || "Applicant") + "**,\n\n" + description)
       .setFooter({ text: "Mirage Productions • Applications" }).setTimestamp();
     await member.send({ embeds: [dm] }).catch(e => console.warn("[workflow] Applicant DM failed:", e.message));
   }
@@ -138,7 +138,7 @@ async function openTicket(interaction) {
     tickets[ch.id] = { channel: ch.id, guild: interaction.guildId, owner: interaction.user.id, status: "open", openedAt: new Date().toISOString(), claimedBy: null };
     await save(ticketFile, tickets, "ticket");
     const embed = new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | SUPPORT TICKET")
-      .setDescription("Hello <@" + interaction.user.id + ">, your ticket has been opened.\\n\\nPlease explain your enquiry clearly. A member of the Mirage team will respond as soon as possible.")
+      .setDescription("Hello <@" + interaction.user.id + ">, your ticket has been opened.\n\nPlease explain your enquiry clearly. A member of the Mirage team will respond as soon as possible.")
       .setFooter({ text: "Mirage Support • Official assistance" }).setTimestamp();
     await ch.send({ content: (CFG.ticketStaff ? "<@&" + CFG.ticketStaff + "> " : "") + "<@" + interaction.user.id + ">",
       embeds: [embed], components: ticketButtons(),
@@ -180,7 +180,7 @@ async function ticketAction(interaction, action) {
     if (history && CFG.ticketLog) {
       const transcript = history.sort((a,b) => a.createdTimestamp-b.createdTimestamp).map(m =>
         "[" + new Date(m.createdTimestamp).toISOString() + "] " + m.author.tag + ": " + (m.content || "[attachment or embed]")
-      ).join("\\n\\n").slice(0, 90000);
+      ).join("\n\n").slice(0, 90000);
       await log(interaction.guild, CFG.ticketLog, { content: "Ticket transcript for <#" + interaction.channelId + ">.",
         files: [{ attachment: Buffer.from(transcript, "utf8"), name: "mirage-ticket-" + interaction.channelId + ".txt" }] });
     }
@@ -214,7 +214,7 @@ function registerWorkflow(client) {
     const embed = message.embeds[0];
     if (!String(embed.title || "").startsWith("📨 New Application — ") || apps[message.id]) return;
     const fields = Object.fromEntries((embed.fields || []).map(f => [f.name, f.value]));
-    const match = String(fields.Discord || "").match(/\\b\\d{17,20}\\b/);
+    const match = String(fields.Discord || "").match(/\b\\d{17,20}\b/);
     const role = String(fields.Role || embed.title.split("—").slice(1).join("—").trim());
     apps[message.id] = {
       messageId: message.id, channelId: message.channelId, role,
@@ -230,10 +230,29 @@ function registerWorkflow(client) {
   });
   client.on(Events.InteractionCreate, async interaction => {
     try {
+      if (interaction.isModalSubmit() && interaction.customId.startsWith("mirage_app_accept_modal:")) {
+        const id = interaction.customId.slice("mirage_app_accept_modal:".length);
+        const userId = interaction.fields.getTextInputValue("discord-user-id").trim();
+        if (!/^\\d{17,20}$/.test(userId))
+          return interaction.reply({ content: "Enter a valid Discord User ID (17–20 digits).", flags: MessageFlags.Ephemeral });
+        if (!apps[id]) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
+        apps[id].discordId = userId;
+        await save(appFile, apps, "app");
+        return await decide(interaction, "accept", id);
+      }
       if (interaction.isButton()) {
         const parts = interaction.customId.split(":");
-        if (parts[0] === "mirage_app" && ["accept", "decline"].includes(parts[1]))
-          return await decide(interaction, parts[1], parts.slice(2).join(":"));
+        if (parts[0] === "mirage_app" && parts[1] === "accept") {
+          const modal = new ModalBuilder().setCustomId("mirage_app_accept_modal:" + parts.slice(2).join(":"))
+            .setTitle("Accept Mirage application");
+          const input = new TextInputBuilder().setCustomId("discord-user-id").setLabel("Applicant Discord User ID")
+            .setPlaceholder("Right-click the member in Discord and select Copy User ID")
+            .setStyle(TextInputStyle.Short).setMinLength(17).setMaxLength(20).setRequired(true);
+          modal.addComponents(new ActionRowBuilder().addComponents(input));
+          return await interaction.showModal(modal);
+        }
+        if (parts[0] === "mirage_app" && parts[1] === "decline")
+          return await decide(interaction, "decline", parts.slice(2).join(":"));
         if (parts[0] === "mirage_ticket") return await ticketAction(interaction, parts[1]);
       }
       if (interaction.isChatInputCommand() && interaction.commandName === "ticket-panel") {
@@ -241,7 +260,7 @@ function registerWorkflow(client) {
           return interaction.reply({ content: "You need Manage Server permission to post the ticket panel.", flags: MessageFlags.Ephemeral });
         await interaction.channel.send({
           embeds: [new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | SUPPORT")
-            .setDescription("Need assistance from the Mirage team?\\n\\nOpen a private support ticket using the button below. Please provide a clear description of your enquiry.")],
+            .setDescription("Need assistance from the Mirage team?\n\nOpen a private support ticket using the button below. Please provide a clear description of your enquiry.")],
           components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("mirage_ticket:open").setLabel("Open a ticket").setStyle(ButtonStyle.Primary))]
         });
         return interaction.reply({ content: "The Mirage support panel has been posted.", flags: MessageFlags.Ephemeral });
