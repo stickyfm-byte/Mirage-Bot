@@ -6,9 +6,9 @@ const CFG = {
   guild: process.env.GUILD_ID || "",
   appChannel: process.env.APPLICATION_REVIEW_CHANNEL_ID || "",
   appLog: process.env.APPLICATION_LOG_CHANNEL_ID || "",
-  appStaff: process.env.APPLICATION_STAFF_ROLE_ID || "",
+  appStaff: process.env.APPLICATION_STAFF_ROLE_ID || process.env.MODERATOR_ROLE_ID || "",
   ticketCategory: process.env.TICKET_CATEGORY_ID || "",
-  ticketStaff: process.env.TICKET_STAFF_ROLE_ID || "",
+  ticketStaff: process.env.TICKET_STAFF_ROLE_ID || process.env.MODERATOR_ROLE_ID || "",
   ticketLog: process.env.TICKET_LOG_CHANNEL_ID || "",
   roles: {},
 };
