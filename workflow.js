@@ -233,7 +233,7 @@ function registerWorkflow(client) {
       if (interaction.isModalSubmit() && interaction.customId.startsWith("mirage_app_accept_modal:")) {
         const id = interaction.customId.slice("mirage_app_accept_modal:".length);
         const userId = interaction.fields.getTextInputValue("discord-user-id").trim();
-        if (!/^\\d{17,20}$/.test(userId))
+        if (!/^\d{17,20}$/.test(userId))
           return interaction.reply({ content: "Enter a valid Discord User ID (17–20 digits).", flags: MessageFlags.Ephemeral });
         if (!apps[id]) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
         apps[id].discordId = userId;
