@@ -59,12 +59,15 @@ function overwritesFor(guild, roles, access, readOnly = false) {
     if (role) overwrites.push({ id: role.id, allow, deny });
   };
   const read = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
-  const write = [...read, PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks];
+  const write = [...read, PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AddReactions];
 
   if (access === 'public') {
     overwrites[0] = { id: guild.roles.everyone.id, allow: read, deny: readOnly ? [PermissionFlagsBits.SendMessages] : [] };
     for (const name of ['Founder', 'Build Director', 'Build Manager']) {
       add(name, [...write, PermissionFlagsBits.ManageMessages]);
+    }
+    if (guild.members.me) {
+      overwrites.push({ id: guild.members.me.id, allow: [...write, PermissionFlagsBits.ManageMessages] });
     }
   } else if (access === 'builders') {
     for (const name of ['Founder', 'Build Director', 'Build Manager', 'Senior Builder', 'Builder', 'Trial Builder', 'Guest Builder']) {
