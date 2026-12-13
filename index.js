@@ -4,6 +4,7 @@ require('dotenv').config();
 const { actorCommands, registerActor } = require('./actor');
 const { eventCommands, registerEvents } = require('./events');
 const { workflowCommands, registerWorkflow } = require('./workflow');
+const { builderCommands, registerBuildersSetup } = require('./builders-setup');
 
 // ========================================
 // STARTUP DIAGNOSTICS
@@ -174,6 +175,7 @@ const client = new Client({
 registerActor(client);
 registerEvents(client);
 registerWorkflow(client);
+registerBuildersSetup(client);
 
 let db = {
   codes: {},
@@ -210,6 +212,7 @@ const commands = [
   ...actorCommands,
   ...eventCommands,
   ...workflowCommands,
+  ...builderCommands,
   new SlashCommandBuilder()
     .setName('verify-panel')
     .setDescription('Post the Mirage verification panel.')
@@ -447,7 +450,6 @@ function generateCode() {
 // ========================================
 // ROLE HELPERS
 // ========================================
-
 async function getVerifiedRole(guild) {
   const botMember = await guild.members.fetchMe();
 
@@ -897,8 +899,7 @@ async function finishTrustedCheck(guild) {
     : null;
 
   // Never remove roles if the original message cannot be verified.
-  if (!message) {
-    console.error('Trusted check message unavailable; postponing the check by five minutes.');
+  if (!message) {    console.error('Trusted check message unavailable; postponing the check by five minutes.');
     check.deadline = Date.now() + 5 * 60 * 1000;
     await saveTrustedCheckDatabase();
     return;
@@ -1347,8 +1348,7 @@ client.on('interactionCreate', async interaction => {
         return interaction.reply({
           content: 'You already have the **Verified** role.',
           flags: MessageFlags.Ephemeral,
-        });
-      }
+        });      }
 
       const now = Date.now();
       const existing = db.codes[interaction.user.id];
@@ -1798,7 +1798,6 @@ client.on('interactionCreate', async interaction => {
     if (entry.attempts >= MAX_ATTEMPTS) {
       delete db.codes[interaction.user.id];
       await saveDatabase();
-
       return interaction.reply({
         content: 'Too many incorrect attempts. Request a new code.',
         flags: MessageFlags.Ephemeral,
