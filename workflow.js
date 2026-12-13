@@ -70,8 +70,8 @@ async function decide(interaction, action, id) {
     return interaction.reply({ content: "You are not authorised to review applications.", flags: MessageFlags.Ephemeral });
   const app = apps[id];
   if (!app) return interaction.reply({ content: "Application record not found. This may be an older submission.", flags: MessageFlags.Ephemeral });
-  if (app.channelId !== interaction.channelId || app.reviewMessageId !== interaction.message?.id)
-    return interaction.reply({ content: "This is not the registered review card for that application.", flags: MessageFlags.Ephemeral });
+  if (app.channelId !== interaction.channelId)
+    return interaction.reply({ content: "This is not the registered review channel for that application.", flags: MessageFlags.Ephemeral });
   if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   let role = null;
@@ -101,9 +101,11 @@ async function decide(interaction, action, id) {
       .setFooter({ text: "Mirage Productions • Applications" }).setTimestamp();
     await member.send({ embeds: [dm] }).catch(e => console.warn("[workflow] Applicant DM failed:", e.message));
   }
-  await interaction.message.edit({
+  const reviewMessage = interaction.message ||
+    (app.reviewMessageId ? await interaction.channel.messages.fetch(app.reviewMessageId).catch(() => null) : null);
+  if (reviewMessage) await reviewMessage.edit({
     components: [],
-    embeds: interaction.message.embeds.map(e => EmbedBuilder.from(e)
+    embeds: reviewMessage.embeds.map(e => EmbedBuilder.from(e)
       .setFooter({ text: "Mirage Productions • " + app.status.toUpperCase() + " by " + interaction.user.tag }))
   }).catch(() => {});
   const audit = new EmbedBuilder().setColor(action === "accept" ? 0x2ecc71 : 0xe74c3c)
