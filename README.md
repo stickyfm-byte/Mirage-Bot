@@ -121,7 +121,7 @@ Required environment variables:
 
 - `APPLICATION_REVIEW_CHANNEL_ID` — Discord channel ID receiving website application webhook messages.
 - `APPLICATION_ROLE_MAP` — JSON object mapping exact application names to Discord role IDs, for example `{"Actor":"ROLE_ID","Trusted":"ROLE_ID","Builder":"ROLE_ID","Script Writer":"ROLE_ID","Moderator":"ROLE_ID"}`.
-- `APPLICATION_STAFF_ROLE_ID` — optional role allowed to accept or decline applications. Members with Manage Server can also review.
+- `APPLICATION_STAFF_ROLE_ID` — optional role allowed to accept or decline applications. Defaults to the configured `MODERATOR_ROLE_ID`; members with Manage Server can also review.
 - `APPLICATION_LOG_CHANNEL_ID` — optional private channel for application decision records.
 - `TICKET_STAFF_ROLE_ID` — role allowed to see and respond to tickets, claim them and reopen closed tickets.
 - `TICKET_CATEGORY_ID` — optional category under which ticket channels are created.
