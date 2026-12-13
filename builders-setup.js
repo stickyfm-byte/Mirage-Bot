@@ -272,7 +272,7 @@ async function setup(interaction) {
           .setCustomId('mirage_builders_verify')
           .setLabel('I have read the guidelines')
           .setStyle(ButtonStyle.Success)
-          .setEmoji(verifyEmoji.id)
+          .setEmoji({ id: verifyEmoji.id, name: verifyEmoji.name })
       );
 
       let handbookMessage;
