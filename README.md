@@ -111,3 +111,24 @@ Optional:
 - `SITE_URL` — defaults to `https://miragesmp.org`.
 
 Changes appear on the website about a minute after the command, once the site finishes redeploying. If you have **Mirage Access** open while the bot posts an event, reload it before publishing so you don't overwrite the new event.
+
+
+## Application review and support tickets
+
+The bot can add interactive review controls to new applications sent by the existing Mirage website form webhook. Configure the application review channel to the channel where `submit-application.php` posts its webhook embeds.
+
+Required environment variables:
+
+- `APPLICATION_REVIEW_CHANNEL_ID` — Discord channel ID receiving website application webhook messages.
+- `APPLICATION_ROLE_MAP` — JSON object mapping exact application names to Discord role IDs, for example `{"Actor":"ROLE_ID","Trusted":"ROLE_ID","Builder":"ROLE_ID","Script Writer":"ROLE_ID"}`.
+- `APPLICATION_STAFF_ROLE_ID` — optional role allowed to accept or decline applications. Members with Manage Server can also review.
+- `APPLICATION_LOG_CHANNEL_ID` — optional private channel for application decision records.
+- `TICKET_STAFF_ROLE_ID` — role allowed to see and respond to tickets, claim them and reopen closed tickets.
+- `TICKET_CATEGORY_ID` — optional category under which ticket channels are created.
+- `TICKET_LOG_CHANNEL_ID` — optional private channel for ticket events and closure transcripts.
+
+After setting these variables and restarting the bot, new website applications in the configured channel receive **Accept** and **Decline** buttons. Accept grants the mapped role and sends the applicant a Mirage Bot DM. Decline grants no role and sends a decision DM. Decisions are stored in `data/applications.json`.
+
+Use `/ticket-panel` (Manage Server) to post the support panel. Members can open one private ticket at a time. Staff can claim tickets; the ticket owner or staff can close them; staff can reopen them. Closed ticket transcripts are sent to the configured ticket log channel. Ticket records are stored in `data/tickets.json`.
+
+The bot requires **Manage Channels** to create ticket channels and **Manage Roles** to grant application roles. Place the bot's highest role above every role listed in `APPLICATION_ROLE_MAP`. Keep the application review and ticket log channels private and restrict access to authorised staff.
