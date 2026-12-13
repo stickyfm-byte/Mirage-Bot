@@ -1,0 +1,259 @@
+const { Events, SlashCommandBuilder, PermissionFlagsBits, MessageFlags, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType } = require("discord.js");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+const CFG = {
+  guild: process.env.GUILD_ID || "",
+  appChannel: process.env.APPLICATION_REVIEW_CHANNEL_ID || "",
+  appLog: process.env.APPLICATION_LOG_CHANNEL_ID || "",
+  appStaff: process.env.APPLICATION_STAFF_ROLE_ID || "",
+  ticketCategory: process.env.TICKET_CATEGORY_ID || "",
+  ticketStaff: process.env.TICKET_STAFF_ROLE_ID || "",
+  ticketLog: process.env.TICKET_LOG_CHANNEL_ID || "",
+  roles: {},
+};
+try { CFG.roles = JSON.parse(process.env.APPLICATION_ROLE_MAP || "{}"); }
+catch { console.error("[workflow] APPLICATION_ROLE_MAP must be valid JSON."); }
+
+const dir = path.join(__dirname, "data");
+const appFile = path.join(dir, "applications.json");
+const ticketFile = path.join(dir, "tickets.json");
+let apps = {};
+let tickets = {};
+let appQueue = Promise.resolve();
+let ticketQueue = Promise.resolve();
+
+async function load(file) {
+  await fs.mkdir(dir, { recursive: true });
+  try { return JSON.parse(await fs.readFile(file, "utf8")); }
+  catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    await fs.writeFile(file, "{}", { mode: 0o600 });
+    return {};
+  }
+}
+function save(file, data, kind) {
+  const run = async () => {
+    await fs.mkdir(dir, { recursive: true });
+    const tmp = file + ".tmp";
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+    await fs.rename(tmp, file);
+  };
+  if (kind === "app") { appQueue = appQueue.catch(() => {}).then(run); return appQueue; }
+  ticketQueue = ticketQueue.catch(() => {}).then(run);
+  return ticketQueue;
+}
+function staff(member, role) {
+  return Boolean(member && (member.permissions?.has(PermissionFlagsBits.ManageGuild) ||
+    (role && member.roles?.cache?.has(role))));
+}
+function appButtons(id) {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("mirage_app:accept:" + id).setLabel("Accept").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("mirage_app:decline:" + id).setLabel("Decline").setStyle(ButtonStyle.Danger)
+  )];
+}
+function ticketButtons() {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("mirage_ticket:claim").setLabel("Claim").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("mirage_ticket:close").setLabel("Close ticket").setStyle(ButtonStyle.Danger)
+  )];
+}
+function log(guild, id, payload) {
+  if (!id) return Promise.resolve();
+  return guild.channels.fetch(id).then(ch => ch?.send(payload)).catch(e => console.error("[workflow] Log delivery failed:", e));
+}
+async function decide(interaction, action, id) {
+  if (!interaction.inGuild() || !staff(interaction.member, CFG.appStaff))
+    return interaction.reply({ content: "You are not authorised to review applications.", flags: MessageFlags.Ephemeral });
+  const app = apps[id];
+  if (!app) return interaction.reply({ content: "Application record not found. This may be an older submission.", flags: MessageFlags.Ephemeral });
+  if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  let role = null;
+  let member = app.discordId ? await interaction.guild.members.fetch(app.discordId).catch(() => null) : null;
+  if (action === "accept") {
+    const roleId = CFG.roles[app.role];
+    if (!roleId) return interaction.editReply("No Discord role is configured for application type **" + app.role + "**. Set APPLICATION_ROLE_MAP first.");
+    if (!member) return interaction.editReply("The applicant is not in the Mirage server. The application remains pending.");
+    role = await interaction.guild.roles.fetch(roleId).catch(() => null);
+    const me = await interaction.guild.members.fetchMe();
+    if (!role || !me.permissions.has(PermissionFlagsBits.ManageRoles) || me.roles.highest.comparePositionTo(role) <= 0)
+      return interaction.editReply("The configured role is unavailable or above the bot's highest role. No changes were made.");
+    try { await member.roles.add(role, "Mirage application accepted by " + interaction.user.tag); }
+    catch (e) { console.error("[workflow] Role grant failed:", e); return interaction.editReply("Role assignment failed. The application remains pending."); }
+  }
+  app.status = action === "accept" ? "accepted" : "declined";
+  app.decidedBy = interaction.user.id;
+  app.decidedAt = new Date().toISOString();
+  app.grantedRoleId = role?.id || null;
+  await save(appFile, apps, "app");
+  if (member) {
+    const description = action === "accept"
+      ? "Your **" + app.role + "** application has been accepted. The **" + role.name + "** role has been assigned."
+      : "Thank you for applying to Mirage. After reviewing your submission, we will not be proceeding with your application at this time.";
+    const dm = new EmbedBuilder().setColor(action === "accept" ? 0x2ecc71 : 0xe74c3c)
+      .setTitle("MIRAGE | APPLICATION UPDATE").setDescription("Hello **" + (app.applicantName || "Applicant") + "**,\\n\\n" + description)
+      .setFooter({ text: "Mirage Productions • Applications" }).setTimestamp();
+    await member.send({ embeds: [dm] }).catch(e => console.warn("[workflow] Applicant DM failed:", e.message));
+  }
+  const msg = await interaction.channel.messages.fetch(id).catch(() => null);
+  if (msg) await msg.edit({ components: [], embeds: msg.embeds.map(e => EmbedBuilder.from(e)
+    .setFooter({ text: "Mirage Productions • " + app.status.toUpperCase() + " by " + interaction.user.tag })) }).catch(() => {});
+  const audit = new EmbedBuilder().setColor(action === "accept" ? 0x2ecc71 : 0xe74c3c)
+    .setTitle("MIRAGE | APPLICATION DECISION")
+    .addFields(
+      { name: "Applicant", value: app.discordId ? "<@" + app.discordId + ">" : (app.applicantName || "Unknown"), inline: true },
+      { name: "Application", value: app.role || "Unknown", inline: true },
+      { name: "Decision", value: app.status.toUpperCase(), inline: true },
+      { name: "Reviewed by", value: interaction.user.tag, inline: false }
+    ).setTimestamp();
+  await log(interaction.guild, CFG.appLog, { embeds: [audit], allowedMentions: { parse: [] } });
+  return interaction.editReply("Application **" + app.status + "**. " +
+    (role ? "The role has been granted. " : "No role was granted. ") +
+    "The applicant has been notified where DMs are available.");
+}
+async function openTicket(interaction) {
+  if (!interaction.inGuild()) return interaction.reply({ content: "Open tickets from the Mirage server.", flags: MessageFlags.Ephemeral });
+  const current = Object.values(tickets).find(t => t.owner === interaction.user.id && t.guild === interaction.guildId && t.status !== "closed");
+  if (current) {
+    const ch = await interaction.guild.channels.fetch(current.channel).catch(() => null);
+    if (ch) return interaction.reply({ content: "You already have an open ticket: " + ch.toString(), flags: MessageFlags.Ephemeral });
+    current.status = "closed";
+  }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const name = interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 18) || "member";
+  const permissions = [
+    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+    { id: interaction.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] }
+  ];
+  if (CFG.ticketStaff) permissions.push({ id: CFG.ticketStaff, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] });
+  try {
+    const ch = await interaction.guild.channels.create({
+      name: "ticket-" + name, type: ChannelType.GuildText,
+      parent: CFG.ticketCategory || undefined, permissionOverwrites: permissions,
+      topic: "Mirage support ticket • Owner " + interaction.user.id
+    });
+    tickets[ch.id] = { channel: ch.id, guild: interaction.guildId, owner: interaction.user.id, status: "open", openedAt: new Date().toISOString(), claimedBy: null };
+    await save(ticketFile, tickets, "ticket");
+    const embed = new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | SUPPORT TICKET")
+      .setDescription("Hello <@" + interaction.user.id + ">, your ticket has been opened.\\n\\nPlease explain your enquiry clearly. A member of the Mirage team will respond as soon as possible.")
+      .setFooter({ text: "Mirage Support • Official assistance" }).setTimestamp();
+    await ch.send({ content: (CFG.ticketStaff ? "<@&" + CFG.ticketStaff + "> " : "") + "<@" + interaction.user.id + ">",
+      embeds: [embed], components: ticketButtons(),
+      allowedMentions: { users: [interaction.user.id], roles: CFG.ticketStaff ? [CFG.ticketStaff] : [] } });
+    await log(interaction.guild, CFG.ticketLog, { content: "Ticket opened: " + ch.toString() + " by " + interaction.user.tag });
+    return interaction.editReply("Your support ticket has been opened: " + ch.toString());
+  } catch (e) {
+    console.error("[tickets] Creation failed:", e);
+    return interaction.editReply("I couldn't create your ticket. Please contact Mirage administration.");
+  }
+}
+async function ticketAction(interaction, action) {
+  if (action === "open") return openTicket(interaction);
+  const ticket = tickets[interaction.channelId];
+  if (!ticket) return interaction.reply({ content: "This is not a registered Mirage ticket.", flags: MessageFlags.Ephemeral });
+  const isStaff = staff(interaction.member, CFG.ticketStaff);
+  if (action === "claim") {
+    if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can claim tickets.", flags: MessageFlags.Ephemeral });
+    if (ticket.claimedBy && ticket.claimedBy !== interaction.user.id)
+      return interaction.reply({ content: "This ticket has already been claimed.", flags: MessageFlags.Ephemeral });
+    ticket.claimedBy = interaction.user.id;
+    await save(ticketFile, tickets, "ticket");
+    return interaction.reply({ content: "Ticket claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } });
+  }
+  if (action === "close") {
+    if (!isStaff && interaction.user.id !== ticket.owner)
+      return interaction.reply({ content: "Only the ticket owner or support staff can close this ticket.", flags: MessageFlags.Ephemeral });
+    if (ticket.status === "closed") return interaction.reply({ content: "This ticket is already closed.", flags: MessageFlags.Ephemeral });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    ticket.status = "closed";
+    ticket.closedAt = new Date().toISOString();
+    await save(ticketFile, tickets, "ticket");
+    await interaction.channel.permissionOverwrites.edit(ticket.owner, { SendMessages: false }).catch(() => {});
+    await interaction.channel.send({ embeds: [new EmbedBuilder().setColor(0xe74c3c).setTitle("MIRAGE | TICKET CLOSED")
+      .setDescription("This ticket was closed by " + interaction.user.toString() + ". A staff member can reopen it if further assistance is required.")],
+      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("mirage_ticket:reopen").setLabel("Reopen ticket").setStyle(ButtonStyle.Success))],
+      allowedMentions: { users: [interaction.user.id] } });
+    const history = await interaction.channel.messages.fetch({ limit: 100 }).catch(() => null);
+    if (history && CFG.ticketLog) {
+      const transcript = history.sort((a,b) => a.createdTimestamp-b.createdTimestamp).map(m =>
+        "[" + new Date(m.createdTimestamp).toISOString() + "] " + m.author.tag + ": " + (m.content || "[attachment or embed]")
+      ).join("\\n\\n").slice(0, 90000);
+      await log(interaction.guild, CFG.ticketLog, { content: "Ticket transcript for <#" + interaction.channelId + ">.",
+        files: [{ attachment: Buffer.from(transcript, "utf8"), name: "mirage-ticket-" + interaction.channelId + ".txt" }] });
+    }
+    await interaction.editReply("Ticket closed. A transcript has been sent to the configured log channel.");
+    return;
+  }
+  if (action === "reopen") {
+    if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can reopen tickets.", flags: MessageFlags.Ephemeral });
+    if (ticket.status !== "closed") return interaction.reply({ content: "This ticket is already open.", flags: MessageFlags.Ephemeral });
+    ticket.status = "open"; ticket.closedAt = null;
+    await save(ticketFile, tickets, "ticket");
+    await interaction.channel.permissionOverwrites.edit(ticket.owner, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {});
+    return interaction.reply({ content: "Ticket reopened by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } });
+  }
+}
+const workflowCommands = [
+  new SlashCommandBuilder().setName("ticket-panel").setDescription("Post the Mirage support ticket panel.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+];
+function registerWorkflow(client) {
+  client.once(Events.ClientReady, async () => {
+    try {
+      apps = await load(appFile);
+      tickets = await load(ticketFile);
+      console.log("[workflow] Application and ticket records loaded.");
+    } catch (e) { console.error("[workflow] Database load failed:", e); }
+    if (!CFG.appChannel) console.warn("[workflow] Set APPLICATION_REVIEW_CHANNEL_ID to enable application review.");
+  });
+  client.on(Events.MessageCreate, async message => {
+    if (!CFG.appChannel || message.channelId !== CFG.appChannel || !message.webhookId || !message.embeds.length) return;
+    const embed = message.embeds[0];
+    if (!String(embed.title || "").startsWith("📨 New Application — ") || apps[message.id]) return;
+    const fields = Object.fromEntries((embed.fields || []).map(f => [f.name, f.value]));
+    const match = String(fields.Discord || "").match(/\\b\\d{17,20}\\b/);
+    const role = String(fields.Role || embed.title.split("—").slice(1).join("—").trim());
+    apps[message.id] = {
+      messageId: message.id, channelId: message.channelId, role,
+      applicantName: fields["Minecraft Username"] || "Applicant",
+      discordId: match ? match[0] : null, fields,
+      status: "pending", submittedAt: message.createdAt.toISOString()
+    };
+    try {
+      await save(appFile, apps, "app");
+      await message.edit({ components: appButtons(message.id) });
+      console.log("[applications] Added review controls to " + message.id);
+    } catch (e) { console.error("[applications] Could not attach controls:", e); }
+  });
+  client.on(Events.InteractionCreate, async interaction => {
+    try {
+      if (interaction.isButton()) {
+        const parts = interaction.customId.split(":");
+        if (parts[0] === "mirage_app" && ["accept", "decline"].includes(parts[1]))
+          return await decide(interaction, parts[1], parts.slice(2).join(":"));
+        if (parts[0] === "mirage_ticket") return await ticketAction(interaction, parts[1]);
+      }
+      if (interaction.isChatInputCommand() && interaction.commandName === "ticket-panel") {
+        if (!interaction.inGuild() || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
+          return interaction.reply({ content: "You need Manage Server permission to post the ticket panel.", flags: MessageFlags.Ephemeral });
+        await interaction.channel.send({
+          embeds: [new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | SUPPORT")
+            .setDescription("Need assistance from the Mirage team?\\n\\nOpen a private support ticket using the button below. Please provide a clear description of your enquiry.")],
+          components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("mirage_ticket:open").setLabel("Open a ticket").setStyle(ButtonStyle.Primary))]
+        });
+        return interaction.reply({ content: "The Mirage support panel has been posted.", flags: MessageFlags.Ephemeral });
+      }
+    } catch (e) {
+      console.error("[workflow] Interaction failed:", e);
+      if (interaction.isRepliable()) {
+        const message = "The action could not be completed. Please contact Mirage administration.";
+        if (interaction.deferred) await interaction.editReply(message).catch(() => {});
+        else if (!interaction.replied) await interaction.reply({ content: message, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
+    }
+  });
+}
+module.exports = { workflowCommands, registerWorkflow };
