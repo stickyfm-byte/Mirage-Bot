@@ -52,7 +52,8 @@ function staff(member, role, interaction) {
 function appButtons(id) {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("mirage_app:accept:" + id).setLabel("Accept").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("mirage_app:decline:" + id).setLabel("Decline").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("mirage_app:decline:" + id).setLabel("Decline").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId("mirage_app:ticket:" + id).setLabel("Open Ticket").setStyle(ButtonStyle.Primary)
   )];
 }
 function ticketButtons() {
@@ -121,6 +122,64 @@ async function decide(interaction, action, id) {
     (role ? "The role has been granted. " : "No role was granted. ") +
     "The applicant has been notified where DMs are available.");
 }
+async function openApplicationTicket(interaction, id, userId) {
+  const app = apps[id];
+  if (!interaction.inGuild() || interaction.guildId !== CFG.guild ||
+      !staff(interaction.member, CFG.appStaff, interaction))
+    return interaction.reply({ content: "You are not authorised to open applicant tickets.", flags: MessageFlags.Ephemeral });
+  if (!app) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
+  if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
+  const member = await interaction.guild.members.fetch(userId).catch(() => null);
+  if (!member) return interaction.reply({ content: "The applicant must be a member of the Mirage Discord server before a private ticket can be opened.", flags: MessageFlags.Ephemeral });
+  const existing = Object.values(tickets).find(t => t.applicationId === id && t.status !== "closed");
+  if (existing) {
+    const channel = await interaction.guild.channels.fetch(existing.channel).catch(() => null);
+    if (channel) return interaction.reply({ content: "A follow-up ticket already exists: " + channel.toString(), flags: MessageFlags.Ephemeral });
+  }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const safeName = member.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 18) || "applicant";
+  const permissions = [
+    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: member.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+    { id: interaction.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] }
+  ];
+  if (CFG.ticketStaff) permissions.push({ id: CFG.ticketStaff, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] });
+  try {
+    const channel = await interaction.guild.channels.create({
+      name: "application-" + safeName,
+      type: ChannelType.GuildText,
+      parent: CFG.ticketCategory || undefined,
+      permissionOverwrites: permissions,
+      topic: "Mirage application follow-up • Applicant " + member.id + " • Application " + id
+    });
+    tickets[channel.id] = {
+      channel: channel.id, guild: interaction.guildId, owner: member.id,
+      status: "open", openedAt: new Date().toISOString(), claimedBy: null,
+      applicationId: id, openedBy: interaction.user.id
+    };
+    app.discordId = member.id;
+    app.followUpTicketId = channel.id;
+    await save(appFile, apps, "app");
+    await save(ticketFile, tickets, "ticket");
+    const embed = new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | APPLICATION FOLLOW-UP")
+      .setDescription("Hello <@" + member.id + ">, the Mirage team has opened this private ticket to ask a few follow-up questions about your **" + app.role + "** application.\n\nPlease reply here when convenient.")
+      .addFields({ name: "Application", value: app.role || "Unknown", inline: true },
+        { name: "Minecraft Username", value: app.applicantName || "Not supplied", inline: true },
+        { name: "Opened by", value: interaction.user.tag, inline: true })
+      .setFooter({ text: "Mirage Productions • Application review" }).setTimestamp();
+    await channel.send({
+      content: (CFG.ticketStaff ? "<@&" + CFG.ticketStaff + "> " : "") + "<@" + member.id + ">",
+      embeds: [embed], components: ticketButtons(),
+      allowedMentions: { users: [member.id], roles: CFG.ticketStaff ? [CFG.ticketStaff] : [] }
+    });
+    await log(interaction.guild, CFG.ticketLog, { content: "Application follow-up ticket opened: " + channel.toString() + " for <@" + member.id + "> by " + interaction.user.tag + " • Application " + id, allowedMentions: { users: [member.id], parse: [] } });
+    return interaction.editReply("Private application follow-up ticket created: " + channel.toString());
+  } catch (e) {
+    console.error("[applications] Follow-up ticket creation failed:", e);
+    return interaction.editReply("I couldn't create the applicant ticket. Check the bot's channel permissions and configuration.");
+  }
+}
+
 async function openTicket(interaction) {
   if (!interaction.inGuild() || interaction.guildId !== CFG.guild) return interaction.reply({ content: "Open tickets from the Mirage server.", flags: MessageFlags.Ephemeral });
   const current = Object.values(tickets).find(t => t.owner === interaction.user.id && t.guild === interaction.guildId && t.status !== "closed");
@@ -249,21 +308,22 @@ function registerWorkflow(client) {
         const parts = interaction.customId.slice("mirage_app_decision_modal:".length).split(":");
         const action = parts.shift();
         const id = parts.join(":");
-        if (!["accept", "decline"].includes(action))
-          return interaction.reply({ content: "Invalid application decision.", flags: MessageFlags.Ephemeral });
+        if (!["accept", "decline", "ticket"].includes(action))
+          return interaction.reply({ content: "Invalid application action.", flags: MessageFlags.Ephemeral });
         const userId = interaction.fields.getTextInputValue("discord-user-id").trim();
         if (!/^\d{17,20}$/.test(userId))
           return interaction.reply({ content: "Enter a valid Discord User ID (17–20 digits).", flags: MessageFlags.Ephemeral });
         if (!apps[id]) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
+        if (action === "ticket") return await openApplicationTicket(interaction, id, userId);
         apps[id].discordId = userId;
         await save(appFile, apps, "app");
         return await decide(interaction, action, id);
       }
       if (interaction.isButton()) {
         const parts = interaction.customId.split(":");
-        if (parts[0] === "mirage_app" && ["accept", "decline"].includes(parts[1])) {
+        if (parts[0] === "mirage_app" && ["accept", "decline", "ticket"].includes(parts[1])) {
           const modal = new ModalBuilder().setCustomId("mirage_app_decision_modal:" + parts[1] + ":" + parts.slice(2).join(":"))
-            .setTitle(parts[1] === "accept" ? "Accept Mirage application" : "Decline Mirage application");
+            .setTitle(parts[1] === "accept" ? "Accept Mirage application" : parts[1] === "decline" ? "Decline Mirage application" : "Open applicant follow-up ticket");
           const input = new TextInputBuilder().setCustomId("discord-user-id").setLabel("Applicant Discord User ID")
             .setPlaceholder("Right-click the member in Discord and select Copy User ID")
             .setStyle(TextInputStyle.Short).setMinLength(17).setMaxLength(20).setRequired(true);
