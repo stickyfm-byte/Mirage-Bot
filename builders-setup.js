@@ -151,7 +151,12 @@ async function setup(interaction) {
     for (const [categoryName, access, channels] of plans) {
       const category = await upsertCategory(guild, categoryName, overwritesFor(guild, roles, access));
       for (const [name, topic] of channels) {
-        await upsertText(guild, category, name, topic, overwritesFor(guild, roles, access, access === 'public'));
+        const preVerification = name === 'welcome' || name === 'builder-guidelines';
+        const channelAccess = preVerification ? 'public' : (access === 'public' ? 'builders' : access);
+        await upsertText(
+          guild, category, name, topic,
+          overwritesFor(guild, roles, channelAccess, preVerification)
+        );
       }
     }
 
@@ -207,24 +212,42 @@ async function setup(interaction) {
         footer: { text: 'MIRAGE PRODUCTIONS  •  BUILDING DEPARTMENT' },
       };
 
+      const emojis = await guild.emojis.fetch();
+      const verifyEmoji = emojis.find(emoji => emoji.name === 'verify');
+      if (!verifyEmoji) {
+        throw new Error('The custom emoji named :verify: was not found in this server. Add the verify emoji to Mirage Builders, then run /builders-setup again.');
+      }
+
       const recent = await guidelines.messages.fetch({ limit: 50 });
       const previousGuidelines = recent.filter(message =>
         message.author.id === interaction.client.user.id &&
         message.embeds.some(embed =>
-          embed.title === 'MIRAGE BUILDERS' &&
-          embed.footer?.text === 'MIRAGE PRODUCTIONS · BUILDING DEPARTMENT'
+          (embed.title === 'MIRAGE BUILDERS' || embed.title === 'MIRAGE PRODUCTIONS | BUILDERS DEPARTMENT') &&
+          (embed.footer?.text === 'MIRAGE PRODUCTIONS · BUILDING DEPARTMENT' ||
+           embed.footer?.text === 'MIRAGE PRODUCTIONS  •  BUILDING DEPARTMENT')
         )
       );
 
+      const verificationPrompt =
+        'Read the entire handbook above. When you have finished, react with ' +
+        verifyEmoji.toString() +
+        ' to confirm that you have read and understood the Builders guidelines. This grants the **Guest Builder** role and unlocks the rest of the server.';
+
+      let handbookMessage;
       if (previousGuidelines.size > 0) {
         const [primary, ...duplicates] = [...previousGuidelines.values()];
-        await primary.edit({ content: '', embeds: [handbook] });
+        handbookMessage = await primary.edit({ content: verificationPrompt, embeds: [handbook] });
         for (const duplicate of duplicates) {
           await duplicate.delete().catch(() => {});
         }
       } else {
-        await guidelines.send({ embeds: [handbook] });
+        handbookMessage = await guidelines.send({ content: verificationPrompt, embeds: [handbook] });
       }
+
+      const alreadyReacted = handbookMessage.reactions.cache.some(
+        reaction => reaction.emoji.name === 'verify'
+      );
+      if (!alreadyReacted) await handbookMessage.react(`${verifyEmoji.name}:${verifyEmoji.id}`);
     }
 
     const welcome = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === 'welcome');
@@ -247,8 +270,9 @@ async function setup(interaction) {
     return interaction.editReply(
       '**Mirage Builders has been configured.**\n\n' +
       'Created or updated 7 roles, 6 categories, 21 text channels and 3 voice channels. ' +
-      'No members were assigned roles and no existing channels or roles were deleted.\n\n' +
-      'Assign roles manually, test permissions, then remove Mirage Bot from this server.'
+      'New members can only see #welcome and #builder-guidelines until they react with :verify:. ' +
+      'The reaction grants Guest Builder access. No existing channels or roles were deleted.\n\n' +
+      'Test the verification flow and permissions before removing Mirage Bot from this server.'
     );
   } catch (error) {
     console.error('[builders-setup] Setup failed:', error);
@@ -257,6 +281,37 @@ async function setup(interaction) {
 }
 
 function registerBuildersSetup(client) {
+  client.on('messageReactionAdd', async (reaction, user) => {
+    try {
+      if (user.bot) return;
+      if (reaction.partial) await reaction.fetch();
+      if (reaction.message.partial) await reaction.message.fetch();
+
+      const message = reaction.message;
+      if (!message.guild || message.channel.name !== 'builder-guidelines') return;
+      if (reaction.emoji.name !== 'verify') return;
+      if (!message.embeds.some(embed =>
+        embed.title === 'MIRAGE PRODUCTIONS | BUILDERS DEPARTMENT' &&
+        embed.footer?.text === 'MIRAGE PRODUCTIONS  •  BUILDING DEPARTMENT'
+      )) return;
+
+      const guild = message.guild;
+      const role = guild.roles.cache.find(item => item.name === 'Guest Builder');
+      if (!role) {
+        console.error('[builders-setup] Guest Builder role is missing; verification could not assign access.');
+        return;
+      }
+
+      const member = await guild.members.fetch(user.id);
+      if (!member.roles.cache.has(role.id)) {
+        await member.roles.add(role, 'Confirmed they have read the Mirage Builders guidelines.');
+        console.log('[builders-setup] Verified builder ' + user.tag + ' in guild ' + guild.id + '.');
+      }
+    } catch (error) {
+      console.error('[builders-setup] Verification reaction failed:', error);
+    }
+  });
+
   client.on('interactionCreate', async interaction => {
     if (!interaction.isChatInputCommand() || interaction.commandName !== 'builders-setup') return;
     try {
