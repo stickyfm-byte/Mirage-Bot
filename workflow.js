@@ -99,9 +99,11 @@ async function decide(interaction, action, id) {
       .setFooter({ text: "Mirage Productions • Applications" }).setTimestamp();
     await member.send({ embeds: [dm] }).catch(e => console.warn("[workflow] Applicant DM failed:", e.message));
   }
-  const msg = await interaction.channel.messages.fetch(id).catch(() => null);
-  if (msg) await msg.edit({ components: [], embeds: msg.embeds.map(e => EmbedBuilder.from(e)
-    .setFooter({ text: "Mirage Productions • " + app.status.toUpperCase() + " by " + interaction.user.tag })) }).catch(() => {});
+  await interaction.message.edit({
+    components: [],
+    embeds: interaction.message.embeds.map(e => EmbedBuilder.from(e)
+      .setFooter({ text: "Mirage Productions • " + app.status.toUpperCase() + " by " + interaction.user.tag }))
+  }).catch(() => {});
   const audit = new EmbedBuilder().setColor(action === "accept" ? 0x2ecc71 : 0xe74c3c)
     .setTitle("MIRAGE | APPLICATION DECISION")
     .addFields(
@@ -225,7 +227,13 @@ function registerWorkflow(client) {
     };
     try {
       await save(appFile, apps, "app");
-      await message.edit({ components: appButtons(message.id) });
+      const review = await message.reply({
+        embeds: [EmbedBuilder.from(embed).setFooter({ text: "Mirage Productions • Awaiting review" })],
+        components: appButtons(message.id),
+        allowedMentions: { parse: [] }
+      });
+      apps[message.id].reviewMessageId = review.id;
+      await save(appFile, apps, "app");
       console.log("[applications] Added review controls to " + message.id);
     } catch (e) { console.error("[applications] Could not attach controls:", e); }
   });
