@@ -1,4 +1,4 @@
-const { ChannelType, PermissionFlagsBits, SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { ChannelType, PermissionFlagsBits, SlashCommandBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 
 const builderCommands = [
   new SlashCommandBuilder()
@@ -127,6 +127,37 @@ async function upsertVoice(guild, category, name, permissions) {
   await channel.permissionOverwrites.set(permissions);
 }
 
+
+async function unlockBuilderChannels(guild, role) {
+  const allowedParents = new Set(['GENERAL', 'CONSTRUCTION', 'PROJECT MANAGEMENT', 'VOICE CHANNELS']);
+  const permissions = {
+    ViewChannel: true, ReadMessageHistory: true, SendMessages: true,
+    AttachFiles: true, EmbedLinks: true, AddReactions: true,
+    Connect: true, Speak: true,
+  };
+  await guild.channels.fetch();
+  for (const channel of guild.channels.cache.values()) {
+    const categoryMatch = channel.type === ChannelType.GuildCategory && allowedParents.has(channel.name);
+    const childMatch = channel.parent && allowedParents.has(channel.parent.name) && channel.name !== 'Management Room';
+    if (categoryMatch || childMatch) {
+      await channel.permissionOverwrites.edit(role.id, permissions, {
+        reason: 'Unlock Builders channels after verification',
+      });
+    }
+  }
+}
+
+async function grantBuilderAccess(guild, userId) {
+  const role = guild.roles.cache.find(item => item.name === 'Guest Builder');
+  if (!role) throw new Error('Guest Builder role is missing.');
+  const member = await guild.members.fetch(userId);
+  if (!member.roles.cache.has(role.id)) {
+    await member.roles.add(role, 'Confirmed they have read the Builders guidelines.');
+  }
+  await unlockBuilderChannels(guild, role);
+  console.log('[builders-setup] Verified builder ' + userId + ' in guild ' + guild.id + '.');
+}
+
 async function setup(interaction) {
   const guild = interaction.guild;
   if (!guild) return interaction.reply({ content: 'Run this command inside the dedicated Mirage Builders server.', flags: MessageFlags.Ephemeral });
@@ -236,15 +267,29 @@ async function setup(interaction) {
         verifyEmoji.toString() +
         ' to confirm that you have read and understood the Builders guidelines. This grants the **Guest Builder** role and unlocks the rest of the server.';
 
+      const verificationButton = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('mirage_builders_verify')
+          .setLabel('I have read the guidelines')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji(verifyEmoji.id)
+      );
+
       let handbookMessage;
       if (previousGuidelines.size > 0) {
         const [primary, ...duplicates] = [...previousGuidelines.values()];
-        handbookMessage = await primary.edit({ content: verificationPrompt, embeds: [handbook] });
-        for (const duplicate of duplicates) {
-          await duplicate.delete().catch(() => {});
-        }
+        handbookMessage = await primary.edit({
+          content: verificationPrompt,
+          embeds: [handbook],
+          components: [verificationButton],
+        });
+        for (const duplicate of duplicates) await duplicate.delete().catch(() => {});
       } else {
-        handbookMessage = await guidelines.send({ content: verificationPrompt, embeds: [handbook] });
+        handbookMessage = await guidelines.send({
+          content: verificationPrompt,
+          embeds: [handbook],
+          components: [verificationButton],
+        });
       }
 
       const alreadyReacted = handbookMessage.reactions.cache.some(
@@ -298,20 +343,26 @@ function registerBuildersSetup(client) {
         embed.footer?.text === 'MIRAGE PRODUCTIONS  •  BUILDING DEPARTMENT'
       )) return;
 
-      const guild = message.guild;
-      const role = guild.roles.cache.find(item => item.name === 'Guest Builder');
-      if (!role) {
-        console.error('[builders-setup] Guest Builder role is missing; verification could not assign access.');
-        return;
-      }
-
-      const member = await guild.members.fetch(user.id);
-      if (!member.roles.cache.has(role.id)) {
-        await member.roles.add(role, 'Confirmed they have read the Mirage Builders guidelines.');
-        console.log('[builders-setup] Verified builder ' + user.tag + ' in guild ' + guild.id + '.');
-      }
+      await grantBuilderAccess(message.guild, user.id);
     } catch (error) {
       console.error('[builders-setup] Verification reaction failed:', error);
+    }
+  });
+
+  client.on('interactionCreate', async interaction => {
+    if (!interaction.isButton() || interaction.customId !== 'mirage_builders_verify') return;
+    try {
+      if (!interaction.inGuild() || interaction.channel?.name !== 'builder-guidelines') {
+        return interaction.reply({ content: 'Use the verification button in #builder-guidelines.', flags: MessageFlags.Ephemeral });
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await grantBuilderAccess(interaction.guild, interaction.user.id);
+      return interaction.editReply('Verification complete. **Guest Builder** has been assigned and channel permissions have been synchronised. Refresh Discord if channels do not appear immediately.');
+    } catch (error) {
+      console.error('[builders-setup] Verification button failed:', error);
+      const message = 'Verification could not be completed: ' + error.message;
+      if (interaction.deferred || interaction.replied) return interaction.editReply(message);
+      return interaction.reply({ content: message, flags: MessageFlags.Ephemeral });
     }
   });
 
