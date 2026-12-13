@@ -43,9 +43,11 @@ function save(file, data, kind) {
   ticketQueue = ticketQueue.catch(() => {}).then(run);
   return ticketQueue;
 }
-function staff(member, role) {
-  return Boolean(member && (member.permissions?.has(PermissionFlagsBits.ManageGuild) ||
-    (role && member.roles?.cache?.has(role))));
+function staff(member, role, interaction) {
+  const roleMatch = role && (member?.roles?.cache?.has(role) ||
+    (Array.isArray(member?.roles) && member.roles.includes(role)));
+  return Boolean(interaction?.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
+    member?.permissions?.has(PermissionFlagsBits.ManageGuild) || roleMatch);
 }
 function appButtons(id) {
   return [new ActionRowBuilder().addComponents(
@@ -64,7 +66,7 @@ function log(guild, id, payload) {
   return guild.channels.fetch(id).then(ch => ch?.send(payload)).catch(e => console.error("[workflow] Log delivery failed:", e));
 }
 async function decide(interaction, action, id) {
-  if (!interaction.inGuild() || !staff(interaction.member, CFG.appStaff))
+  if (!interaction.inGuild() || !staff(interaction.member, CFG.appStaff, interaction))
     return interaction.reply({ content: "You are not authorised to review applications.", flags: MessageFlags.Ephemeral });
   const app = apps[id];
   if (!app) return interaction.reply({ content: "Application record not found. This may be an older submission.", flags: MessageFlags.Ephemeral });
@@ -154,7 +156,7 @@ async function ticketAction(interaction, action) {
   if (action === "open") return openTicket(interaction);
   const ticket = tickets[interaction.channelId];
   if (!ticket) return interaction.reply({ content: "This is not a registered Mirage ticket.", flags: MessageFlags.Ephemeral });
-  const isStaff = staff(interaction.member, CFG.ticketStaff);
+  const isStaff = staff(interaction.member, CFG.ticketStaff, interaction);
   if (action === "claim") {
     if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can claim tickets.", flags: MessageFlags.Ephemeral });
     if (ticket.claimedBy && ticket.claimedBy !== interaction.user.id)
@@ -214,12 +216,11 @@ function registerWorkflow(client) {
     const embed = message.embeds[0];
     if (!String(embed.title || "").startsWith("📨 New Application — ") || apps[message.id]) return;
     const fields = Object.fromEntries((embed.fields || []).map(f => [f.name, f.value]));
-    const match = String(fields.Discord || "").match(/\b\\d{17,20}\b/);
     const role = String(fields.Role || embed.title.split("—").slice(1).join("—").trim());
     apps[message.id] = {
       messageId: message.id, channelId: message.channelId, role,
       applicantName: fields["Minecraft Username"] || "Applicant",
-      discordId: match ? match[0] : null, fields,
+      discordId: null, discordUsername: fields.Discord || null, fields,
       status: "pending", submittedAt: message.createdAt.toISOString()
     };
     try {
