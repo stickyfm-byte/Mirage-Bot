@@ -212,7 +212,6 @@ const commands = [
   ...actorCommands,
   ...eventCommands,
   ...workflowCommands,
-  ...builderCommands,
   new SlashCommandBuilder()
     .setName('verify-panel')
     .setDescription('Post the Mirage verification panel.')
@@ -1001,18 +1000,22 @@ async function startTrustedChecks() {
 
 async function registerCommands() {
   const rest = new REST({ version: '10' }).setToken(DISCORD_TOKEN);
+  const BUILDERS_GUILD_ID = '1581696268479234155';
 
+  // Keep the existing Mirage commands in the main server.
   await rest.put(
     Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
     { body: commands }
   );
 
-  console.log(
-    'Registered commands: /verify-panel, /link, /verify-status, ' +
-    '/handbook-status, /handbook-resend, /actor-agreement-status, ' +
-    '/actor-agreement-resend, /actor-agreement-enable, /trusted-check, /ban-notice, ' +
-    '/event-notice, /event-move, /event-remove'
+  // Register the temporary setup command only in Mirage Builders.
+  await rest.put(
+    Routes.applicationGuildCommands(CLIENT_ID, BUILDERS_GUILD_ID),
+    { body: builderCommands }
   );
+
+  console.log('Registered existing commands in the main Mirage server.');
+  console.log('Registered /builders-setup in Mirage Builders.');
 }
 
 // ========================================
