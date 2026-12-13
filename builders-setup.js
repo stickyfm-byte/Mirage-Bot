@@ -9,6 +9,7 @@ const builderCommands = [
 
 const roleDefinitions = [
   { name: 'Founder', color: 0xD4AF37, hoist: true },
+  { name: 'Admin', color: 0x7B2CBF, hoist: true },
   { name: 'Build Director', color: 0x9B1C31, hoist: true },
   { name: 'Build Manager', color: 0xB56B36, hoist: true },
   { name: 'Senior Builder', color: 0x526A91, hoist: true },
@@ -63,14 +64,14 @@ function overwritesFor(guild, roles, access, readOnly = false) {
 
   if (access === 'public') {
     overwrites[0] = { id: guild.roles.everyone.id, allow: read, deny: readOnly ? [PermissionFlagsBits.SendMessages] : [] };
-    for (const name of ['Founder', 'Build Director', 'Build Manager']) {
+    for (const name of ['Founder', 'Admin', 'Build Director', 'Build Manager']) {
       add(name, [...write, PermissionFlagsBits.ManageMessages]);
     }
     if (guild.members.me) {
       overwrites.push({ id: guild.members.me.id, allow: [...write, PermissionFlagsBits.ManageMessages] });
     }
   } else if (access === 'builders') {
-    for (const name of ['Founder', 'Build Director', 'Build Manager', 'Senior Builder', 'Builder', 'Trial Builder', 'Guest Builder']) {
+    for (const name of ['Founder', 'Admin', 'Build Director', 'Build Manager', 'Senior Builder', 'Builder', 'Trial Builder', 'Guest Builder']) {
       add(name, write);
     }
   } else {
@@ -317,7 +318,7 @@ async function setup(interaction) {
     console.log('[builders-setup] Completed in guild ' + guild.id + ' (' + guild.name + ').');
     return interaction.editReply(
       '**Mirage Builders has been configured.**\n\n' +
-      'Created or updated 7 roles, 6 categories, 21 text channels and 3 voice channels. ' +
+      'Created or updated 8 roles, 6 categories, 21 text channels and 3 voice channels. ' +
       'New members can only see #welcome and #builder-guidelines until they react with :verify:. ' +
       'The reaction grants Guest Builder access. No existing channels or roles were deleted.\n\n' +
       'Test the verification flow and permissions before removing Mirage Bot from this server.'
