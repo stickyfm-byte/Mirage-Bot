@@ -219,7 +219,6 @@ const commands = [
   ...actorCommands,
   ...eventCommands,
   ...workflowCommands,
-  ...unmadeCommands,
   new SlashCommandBuilder()
     .setName('verify-panel')
     .setDescription('Post the Mirage verification panel.')
@@ -1021,6 +1020,18 @@ async function registerCommands() {
     Routes.applicationGuildCommands(CLIENT_ID, BUILDERS_GUILD_ID),
     { body: builderCommands }
   );
+
+  // Keep Unmade Interactive isolated from the existing Mirage server commands.
+  const UNMADE_GUILD_ID = process.env.UNMADE_GUILD_ID?.trim();
+  if (UNMADE_GUILD_ID) {
+    await rest.put(
+      Routes.applicationGuildCommands(CLIENT_ID, UNMADE_GUILD_ID),
+      { body: unmadeCommands.map(command => command.toJSON()) }
+    );
+    console.log('Registered /unmade-create in the configured Unmade Interactive server.');
+  } else {
+    console.warn('UNMADE_GUILD_ID is not set; /unmade-create has not been registered yet.');
+  }
 
   console.log('Registered existing commands in the main Mirage server.');
   console.log('Registered /builders-setup in Mirage Builders.');
