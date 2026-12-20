@@ -6,6 +6,7 @@ const { eventCommands, registerEvents } = require('./events');
 const { workflowCommands, registerWorkflow } = require('./workflow');
 const { builderCommands, registerBuildersSetup } = require('./builders-setup');
 const { unmadeCommands, registerUnmadeCreate } = require('./unmade-create');
+const { unmadeMemberCommands, registerUnmadeMember } = require('./unmade-member');
 
 // ========================================
 // STARTUP DIAGNOSTICS
@@ -183,6 +184,7 @@ registerEvents(client);
 registerWorkflow(client);
 registerBuildersSetup(client);
 registerUnmadeCreate(client);
+registerUnmadeMember(client);
 
 let db = {
   codes: {},
@@ -1026,9 +1028,9 @@ async function registerCommands() {
   if (UNMADE_GUILD_ID) {
     await rest.put(
       Routes.applicationGuildCommands(CLIENT_ID, UNMADE_GUILD_ID),
-      { body: unmadeCommands.map(command => command.toJSON()) }
+      { body: [...unmadeCommands, ...unmadeMemberCommands].map(command => command.toJSON()) }
     );
-    console.log('Registered /unmade-create in the configured Unmade Interactive server.');
+    console.log('Registered /unmade-create and /unmade-assign-members in Unmade Interactive.');
   } else {
     console.warn('UNMADE_GUILD_ID is not set; /unmade-create has not been registered yet.');
   }
