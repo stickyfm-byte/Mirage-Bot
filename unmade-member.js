@@ -54,12 +54,12 @@ async function fetchAllMembers(guild) {
       ...(after ? { after } : {}),
     });
 
-    if (!page.size) break;
+    if (!Array.isArray(page) || page.length === 0) break;
 
-    for (const [id, member] of page) members.set(id, member);
+    for (const member of page) members.set(member.id, member);
 
-    const lastMember = page.last();
-    if (!lastMember || page.size < 1000) break;
+    const lastMember = page[page.length - 1];
+    if (page.length < 1000) break;
     if (lastMember.id === after) {
       throw new Error('Discord returned a repeated member page. Please retry later.');
     }
@@ -74,7 +74,7 @@ async function showPreview(interaction) {
     const { guild, role } = await getSetup(interaction);
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const members = await fetchAllMembers(guild);
-    const targets = members.filter(member => !member.user.bot && !member.roles.cache.has(role.id));
+    const targets = [...members.values()].filter(member => !member.user.bot && !member.roles.cache.has(role.id));
     if (!targets.length) {
       return interaction.editReply('Everyone already has the **Member** role. No changes were needed.');
     }
