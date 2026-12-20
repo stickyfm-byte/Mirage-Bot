@@ -42,13 +42,40 @@ async function getSetup(interaction) {
   return { guild, role };
 }
 
+// Use Discord's paginated REST member-list endpoint rather than Gateway
+// opcode 8 (Request Guild Members), which can be rate-limited on larger servers.
+async function fetchAllMembers(guild) {
+  const members = new Map();
+  let after;
+
+  while (true) {
+    const page = await guild.members.list({
+      limit: 1000,
+      ...(after ? { after } : {}),
+    });
+
+    if (!page.size) break;
+
+    for (const [id, member] of page) members.set(id, member);
+
+    const lastMember = page.last();
+    if (!lastMember || page.size < 1000) break;
+    if (lastMember.id === after) {
+      throw new Error('Discord returned a repeated member page. Please retry later.');
+    }
+    after = lastMember.id;
+  }
+
+  return members;
+}
+
 async function showPreview(interaction) {
   try {
     const { guild, role } = await getSetup(interaction);
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const members = await guild.members.fetch();
+    const members = await fetchAllMembers(guild);
     const targets = members.filter(member => !member.user.bot && !member.roles.cache.has(role.id));
-    if (!targets.size) {
+    if (!targets.length) {
       return interaction.editReply('Everyone already has the **Member** role. No changes were needed.');
     }
 
@@ -60,7 +87,7 @@ async function showPreview(interaction) {
     return interaction.editReply({
       content:
         '**UNMADE INTERACTIVE — MEMBER ROLE ASSIGNMENT**\n\n' +
-        'This will assign the **Member** role to **' + targets.size + '** members who do not already have it.\n' +
+        'This will assign the **Member** role to **' + targets.length + '** members who do not already have it.\n' +
         'Existing roles and permissions will not be changed. Bot accounts will be skipped.\n\n' +
         'Would you like to continue?',
       components: [row],
@@ -76,12 +103,12 @@ async function assignMembers(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const { guild, role } = await getSetup(interaction);
-    const members = await guild.members.fetch();
-    const targets = members.filter(member => !member.user.bot && !member.roles.cache.has(role.id));
+    const members = await fetchAllMembers(guild);
+    const targets = [...members.values()].filter(member => !member.user.bot && !member.roles.cache.has(role.id));
 
     let assigned = 0;
     let failed = 0;
-    for (const member of targets.values()) {
+    for (const member of targets) {
       try {
         await member.roles.add(role, 'Unmade Interactive initial Member role assignment.');
         assigned++;
@@ -94,7 +121,7 @@ async function assignMembers(interaction) {
     return interaction.editReply(
       '**Member role assignment completed.**\n\n' +
       'Successfully assigned: **' + assigned + '**\n' +
-      'Already had the role or skipped: **' + (members.size - targets.size) + '**\n' +
+      'Already had the role or skipped: **' + (members.size - targets.length) + '**\n' +
       'Failed: **' + failed + '**\n\n' +
       'No existing roles or server members were removed.'
     );
