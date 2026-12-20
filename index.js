@@ -5,6 +5,7 @@ const { actorCommands, registerActor } = require('./actor');
 const { eventCommands, registerEvents } = require('./events');
 const { workflowCommands, registerWorkflow } = require('./workflow');
 const { builderCommands, registerBuildersSetup } = require('./builders-setup');
+const { unmadeCommands, registerUnmadeCreate } = require('./unmade-create');
 
 // ========================================
 // STARTUP DIAGNOSTICS
@@ -181,6 +182,7 @@ registerActor(client);
 registerEvents(client);
 registerWorkflow(client);
 registerBuildersSetup(client);
+registerUnmadeCreate(client);
 
 let db = {
   codes: {},
@@ -217,6 +219,7 @@ const commands = [
   ...actorCommands,
   ...eventCommands,
   ...workflowCommands,
+  ...unmadeCommands,
   new SlashCommandBuilder()
     .setName('verify-panel')
     .setDescription('Post the Mirage verification panel.')
