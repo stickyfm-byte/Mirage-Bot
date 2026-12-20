@@ -1022,7 +1022,7 @@ async function registerCommands() {
   );
 
   // Keep Unmade Interactive isolated from the existing Mirage server commands.
-  const UNMADE_GUILD_ID = process.env.UNMADE_GUILD_ID?.trim();
+  const UNMADE_GUILD_ID = '1527743440878571650';
   if (UNMADE_GUILD_ID) {
     await rest.put(
       Routes.applicationGuildCommands(CLIENT_ID, UNMADE_GUILD_ID),
