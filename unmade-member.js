@@ -54,12 +54,19 @@ async function fetchAllMembers(guild) {
       ...(after ? { after } : {}),
     });
 
-    if (!Array.isArray(page) || page.length === 0) break;
+    // discord.js returns a Collection here; accept arrays as a fallback.
+    const pageMembers = Array.isArray(page)
+      ? page
+      : page && typeof page.values === 'function'
+        ? [...page.values()]
+        : [];
 
-    for (const member of page) members.set(member.id, member);
+    if (pageMembers.length === 0) break;
 
-    const lastMember = page[page.length - 1];
-    if (page.length < 1000) break;
+    for (const member of pageMembers) members.set(member.id, member);
+
+    const lastMember = pageMembers[pageMembers.length - 1];
+    if (pageMembers.length < 1000) break;
     if (lastMember.id === after) {
       throw new Error('Discord returned a repeated member page. Please retry later.');
     }
