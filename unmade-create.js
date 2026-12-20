@@ -115,8 +115,18 @@ async function rebuild(interaction) {
     );
     let deletedRoles = 0;
     for (const role of rolesToDelete) {
-      await role.delete('Unmade Interactive rebuild confirmed by server owner.');
-      deletedRoles++;
+      try {
+        // A role may disappear after the cache snapshot or during a retry.
+        // Discord's Unknown Role response means there is nothing left to delete.
+        await role.delete('Unmade Interactive rebuild confirmed by server owner.');
+        deletedRoles++;
+      } catch (error) {
+        if (error.code === 10011 || error.status === 404) {
+          console.warn(`[unmade-create] Role ${role.id} was already missing; continuing.`);
+          continue;
+        }
+        throw error;
+      }
     }
 
     const roles = new Map();
