@@ -307,37 +307,86 @@ const workflowCommands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 ];
 function registerWorkflow(client) {
+  const processingApplications = new Set();
+
+  async function handleApplicationMessage(message) {
+    if (!CFG.appChannel || message.guildId !== CFG.guild || message.channelId !== CFG.appChannel || !message.embeds?.length) return;
+    const embed = message.embeds[0];
+    const title = String(embed.title || "");
+    if (!title.startsWith("📨 New Application — ")) return;
+    if (processingApplications.has(message.id)) return;
+    processingApplications.add(message.id);
+    try {
+      const fields = Object.fromEntries((embed.fields || []).map(f => [f.name, f.value]));
+      const role = String(fields.Role || title.split("—").slice(1).join("—").trim());
+      if (!apps[message.id]) {
+        apps[message.id] = {
+          messageId: message.id, channelId: message.channelId, role,
+          applicantName: fields["Minecraft Username"] || "Applicant",
+          discordId: null, discordUsername: fields.Discord || null, fields,
+          status: "pending", submittedAt: message.createdAt.toISOString()
+        };
+        await save(appFile, apps, "app");
+      }
+
+      // Recover a review card if the bot missed the original event or its reply.
+      let review = apps[message.id].reviewMessageId
+        ? await message.channel.messages.fetch(apps[message.id].reviewMessageId).catch(() => null)
+        : null;
+      if (review && review.components?.length) return;
+
+      const payload = {
+        embeds: [EmbedBuilder.from(embed).setFooter({ text: "Mirage Productions • Awaiting review" })],
+        components: appButtons(message.id),
+        allowedMentions: { parse: [] }
+      };
+      if (review) await review.edit(payload);
+      else review = await message.reply(payload);
+      apps[message.id].reviewMessageId = review.id;
+      await save(appFile, apps, "app");
+      console.log("[applications] Review controls ready for application " + message.id);
+    } catch (e) {
+      console.error("[applications] Could not process application message " + message.id + ":", e);
+    } finally {
+      processingApplications.delete(message.id);
+    }
+  }
+
   client.once(Events.ClientReady, async () => {
     try {
       apps = await load(appFile);
       tickets = await load(ticketFile);
       console.log("[workflow] Application and ticket records loaded.");
-    } catch (e) { console.error("[workflow] Database load failed:", e); }
-    if (!CFG.appChannel) console.warn("[workflow] Set APPLICATION_REVIEW_CHANNEL_ID to enable application review.");
-  });
-  client.on(Events.MessageCreate, async message => {
-    if (!CFG.appChannel || message.guildId !== CFG.guild || message.channelId !== CFG.appChannel || !message.webhookId || !message.embeds.length) return;
-    const embed = message.embeds[0];
-    if (!String(embed.title || "").startsWith("📨 New Application — ") || apps[message.id]) return;
-    const fields = Object.fromEntries((embed.fields || []).map(f => [f.name, f.value]));
-    const role = String(fields.Role || embed.title.split("—").slice(1).join("—").trim());
-    apps[message.id] = {
-      messageId: message.id, channelId: message.channelId, role,
-      applicantName: fields["Minecraft Username"] || "Applicant",
-      discordId: null, discordUsername: fields.Discord || null, fields,
-      status: "pending", submittedAt: message.createdAt.toISOString()
-    };
+    } catch (e) {
+      console.error("[workflow] Database load failed:", e);
+      return;
+    }
+    if (!CFG.appChannel) {
+      console.error("[workflow] APPLICATION_REVIEW_CHANNEL_ID is missing; application reviews cannot be routed.");
+      return;
+    }
     try {
-      await save(appFile, apps, "app");
-      const review = await message.reply({
-        embeds: [EmbedBuilder.from(embed).setFooter({ text: "Mirage Productions • Awaiting review" })],
-        components: appButtons(message.id),
-        allowedMentions: { parse: [] }
-      });
-      apps[message.id].reviewMessageId = review.id;
-      await save(appFile, apps, "app");
-      console.log("[applications] Added review controls to " + message.id);
-    } catch (e) { console.error("[applications] Could not attach controls:", e); }
+      const channel = await client.channels.fetch(CFG.appChannel);
+      if (!channel || channel.guildId !== CFG.guild || !channel.isTextBased()) {
+        console.error("[workflow] APPLICATION_REVIEW_CHANNEL_ID does not point to a text channel in GUILD_ID.");
+        return;
+      }
+      console.log("[workflow] Application review channel connected: #" + channel.name + " (" + channel.id + ").");
+      const recent = await channel.messages.fetch({ limit: 100 });
+      const pending = [...recent.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+      for (const message of pending) await handleApplicationMessage(message);
+      console.log("[workflow] Checked " + pending.length + " recent review-channel messages for missing application controls.");
+    } catch (e) {
+      console.error("[workflow] Could not inspect the application review channel. Check View Channel, Read Message History and Send Messages permissions:", e);
+    }
+  });
+
+  client.on(Events.MessageCreate, async message => {
+    if (!CFG.appChannel || message.guildId !== CFG.guild || message.channelId !== CFG.appChannel) return;
+    if (message.webhookId || message.embeds?.length) {
+      console.log("[applications] Received a new message in the configured review channel (webhook=" + Boolean(message.webhookId) + ", embeds=" + (message.embeds?.length || 0) + ").");
+    }
+    await handleApplicationMessage(message);
   });
   client.on(Events.InteractionCreate, async interaction => {
     try {
