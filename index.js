@@ -5,8 +5,6 @@ const { actorCommands, registerActor } = require('./actor');
 const { eventCommands, registerEvents } = require('./events');
 const { workflowCommands, registerWorkflow } = require('./workflow');
 const { builderCommands, registerBuildersSetup } = require('./builders-setup');
-const { unmadeCommands, registerUnmadeCreate } = require('./unmade-create');
-const { unmadeMemberCommands, registerUnmadeMember } = require('./unmade-member');
 
 // ========================================
 // STARTUP DIAGNOSTICS
@@ -183,8 +181,6 @@ registerActor(client);
 registerEvents(client);
 registerWorkflow(client);
 registerBuildersSetup(client);
-registerUnmadeCreate(client);
-registerUnmadeMember(client);
 
 let db = {
   codes: {},
@@ -1022,32 +1018,6 @@ async function registerCommands() {
     Routes.applicationGuildCommands(CLIENT_ID, BUILDERS_GUILD_ID),
     { body: builderCommands }
   );
-
-  // Keep Unmade Interactive isolated from the existing Mirage server commands.
-  // This is an optional integration: lack of access must not prevent the bot
-  // from starting in its primary Mirage servers.
-  const UNMADE_GUILD_ID = '1527743440878571650';
-  if (UNMADE_GUILD_ID) {
-    try {
-      await rest.put(
-        Routes.applicationGuildCommands(CLIENT_ID, UNMADE_GUILD_ID),
-        { body: [...unmadeCommands, ...unmadeMemberCommands].map(command => command.toJSON()) }
-      );
-      console.log('Registered /unmade-create and /unmade-assign-members in Unmade Interactive.');
-    } catch (error) {
-      if (error?.code === 50001 || error?.status === 403) {
-        console.warn(
-          'Could not register Unmade Interactive commands: Discord returned Missing Access. ' +
-          'Check that this bot application is installed in guild ' + UNMADE_GUILD_ID +
-          ' and that the configured CLIENT_ID matches its application. Continuing startup without these commands.'
-        );
-      } else {
-        throw error;
-      }
-    }
-  } else {
-    console.warn('UNMADE_GUILD_ID is not set; /unmade-create has not been registered yet.');
-  }
 
   console.log('Registered existing commands in the main Mirage server.');
   console.log('Registered /builders-setup in Mirage Builders.');
