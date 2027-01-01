@@ -372,12 +372,13 @@ function registerWorkflow(client) {
       if (interaction.isChatInputCommand() && interaction.commandName === "ticket-panel") {
         if (!interaction.inGuild() || interaction.guildId !== CFG.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
           return interaction.reply({ content: "You need Manage Server permission to post the ticket panel.", flags: MessageFlags.Ephemeral });
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         await interaction.channel.send({
           embeds: [new EmbedBuilder().setColor(0x3498db).setTitle("MIRAGE | SUPPORT")
             .setDescription("Need assistance from the Mirage team?\n\nOpen a private support ticket using the button below. Please provide a clear description of your enquiry.")],
           components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("mirage_ticket:open").setLabel("Open a ticket").setStyle(ButtonStyle.Primary))]
         });
-        return interaction.reply({ content: "The Mirage support panel has been posted.", flags: MessageFlags.Ephemeral });
+        return interaction.editReply("The Mirage support panel has been posted.");
       }
     } catch (e) {
       console.error("[workflow] Interaction failed:", e);
