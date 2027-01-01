@@ -75,6 +75,7 @@ async function decide(interaction, action, id) {
   if (app.channelId !== interaction.channelId)
     return interaction.reply({ content: "This is not the registered review channel for that application.", flags: MessageFlags.Ephemeral });
   if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
+  // Acknowledge before member/role fetches and file I/O.
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   let role = null;
   let member = app.discordId ? await interaction.guild.members.fetch(app.discordId).catch(() => null) : null;
@@ -130,14 +131,15 @@ async function openApplicationTicket(interaction, id, userId) {
     return interaction.reply({ content: "You are not authorised to open applicant tickets.", flags: MessageFlags.Ephemeral });
   if (!app) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
   if (app.status !== "pending") return interaction.reply({ content: "This application has already been decided.", flags: MessageFlags.Ephemeral });
+  // Acknowledge before Discord API lookups so the interaction cannot expire.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const member = await interaction.guild.members.fetch(userId).catch(() => null);
-  if (!member) return interaction.reply({ content: "The applicant must be a member of the Mirage Discord server before a private ticket can be opened.", flags: MessageFlags.Ephemeral });
+  if (!member) return interaction.editReply("The applicant must be a member of the Mirage Discord server before a private ticket can be opened.");
   const existing = Object.values(tickets).find(t => t.applicationId === id && t.status === "open");
   if (existing) {
     const channel = await interaction.guild.channels.fetch(existing.channel).catch(() => null);
-    if (channel) return interaction.reply({ content: "A follow-up ticket already exists: " + channel.toString(), flags: MessageFlags.Ephemeral });
+    if (channel) return interaction.editReply("A follow-up ticket already exists: " + channel.toString());
   }
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const safeName = member.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 18) || "applicant";
   const permissions = [
     { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
@@ -183,13 +185,14 @@ async function openApplicationTicket(interaction, id, userId) {
 
 async function openTicket(interaction) {
   if (!interaction.inGuild() || interaction.guildId !== CFG.guild) return interaction.reply({ content: "Open tickets from the Mirage server.", flags: MessageFlags.Ephemeral });
+  // Defer before checking Discord for an existing ticket.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const current = Object.values(tickets).find(t => t.owner === interaction.user.id && t.guild === interaction.guildId && t.status === "open");
   if (current) {
     const ch = await interaction.guild.channels.fetch(current.channel).catch(() => null);
-    if (ch) return interaction.reply({ content: "You already have an open ticket: " + ch.toString(), flags: MessageFlags.Ephemeral });
+    if (ch) return interaction.editReply("You already have an open ticket: " + ch.toString());
     current.status = "closed";
   }
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const name = interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 18) || "member";
   const permissions = [
     { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
@@ -229,9 +232,10 @@ async function ticketAction(interaction, action) {
     if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can claim tickets.", flags: MessageFlags.Ephemeral });
     if (ticket.claimedBy && ticket.claimedBy !== interaction.user.id)
       return interaction.reply({ content: "This ticket has already been claimed.", flags: MessageFlags.Ephemeral });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     ticket.claimedBy = interaction.user.id;
     await save(ticketFile, tickets, "ticket");
-    return interaction.reply({ content: "Ticket claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } });
+    return interaction.editReply("Ticket claimed by " + interaction.user.toString() + ".");
   }
   if (action === "close") {
     if (!isStaff && interaction.user.id !== ticket.owner)
@@ -291,10 +295,11 @@ async function ticketAction(interaction, action) {
   if (action === "reopen") {
     if (!isStaff) return interaction.reply({ content: "Only Mirage support staff can reopen tickets.", flags: MessageFlags.Ephemeral });
     if (ticket.status !== "closed") return interaction.reply({ content: "This ticket is already open.", flags: MessageFlags.Ephemeral });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     ticket.status = "open"; ticket.closedAt = null;
     await save(ticketFile, tickets, "ticket");
     await interaction.channel.permissionOverwrites.edit(ticket.owner, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {});
-    return interaction.reply({ content: "Ticket reopened by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } });
+    return interaction.editReply("Ticket reopened by " + interaction.user.toString() + ".");
   }
 }
 const workflowCommands = [
@@ -348,7 +353,7 @@ function registerWorkflow(client) {
         if (!apps[id]) return interaction.reply({ content: "Application record not found.", flags: MessageFlags.Ephemeral });
         if (action === "ticket") return await openApplicationTicket(interaction, id, userId);
         apps[id].discordId = userId;
-        await save(appFile, apps, "app");
+        // decide() acknowledges before doing any asynchronous work and persists the decision.
         return await decide(interaction, action, id);
       }
       if (interaction.isButton()) {
